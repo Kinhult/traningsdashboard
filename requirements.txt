@@ -1,0 +1,9 @@
+streamlit
+pandas
+supabase
+folium
+streamlit-folium
+openai
+requests
+polyline
+altair
