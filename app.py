@@ -502,34 +502,35 @@ def inject_custom_css() -> None:
         }}
         div[data-testid="stTabs"] button[role="tab"],
         button[data-baseweb="tab"] {{
-            border-radius: 28px !important;
-            padding: 6px 2px !important;
+            border-radius: 26px !important;
+            padding: 5px 1px !important;
             margin: 0 !important;
             height: auto !important;
             font-weight: 700 !important;
-            font-size: 0.65rem !important;
-            line-height: 1.2 !important;
+            font-size: 0.60rem !important;
+            line-height: 1.15 !important;
             color: #a1a1aa !important;
-            white-space: pre-line !important;
             text-align: center !important;
             flex: 1 1 0 !important;
             min-width: 0 !important;
+            max-width: 16.7% !important;
+            overflow: hidden !important;
             background: transparent !important;
             transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
         }}
         div[data-testid="stTabs"] button[role="tab"] p,
         button[data-baseweb="tab"] p {{
-            font-size: 0.65rem !important;
-            line-height: 1.2 !important;
+            font-size: 0.60rem !important;
+            line-height: 1.15 !important;
             margin: 0 !important;
-            white-space: pre-line !important;
+            white-space: normal !important;
         }}
         @media (min-width: 600px) {{
             div[data-testid="stTabs"] button[role="tab"],
             div[data-testid="stTabs"] button[role="tab"] p,
             button[data-baseweb="tab"],
             button[data-baseweb="tab"] p {{
-                font-size: 0.76rem !important;
+                font-size: 0.74rem !important;
             }}
         }}
         div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
@@ -3951,12 +3952,12 @@ def main() -> None:
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
-            "❤️\nÖversikt",
-            "🏃\nLöpning",
-            "💪\nStyrka",
-            "🛌\nSömn",
-            "👤\nDu & AI",
-            "📈\nStatistik",
+            "❤️  \nÖversikt",
+            "🏃  \nLöpning",
+            "💪  \nStyrka",
+            "🛌  \nSömn",
+            "👤  \nDu",
+            "📈  \nStatistik",
         ]
     )
 
