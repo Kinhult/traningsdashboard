@@ -455,15 +455,24 @@ def inject_custom_css() -> None:
             margin: 14px 0 8px 0;
         }}
         /* --- FLOATING iOS 26 LIQUID GLASS BOTTOM DOCK --- */
+        div[data-testid="stTabs"],
+        div[data-testid="stTabs"] > div {{
+            transform: none !important;
+            contain: none !important;
+        }}
+        div[data-testid="stTabs"] [role="tablist"],
         div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
             position: fixed !important;
             bottom: 14px !important;
             left: 50% !important;
             transform: translateX(-50%) !important;
-            width: min(calc(100vw - 18px), 540px) !important;
+            width: min(calc(100vw - 16px), 540px) !important;
+            height: auto !important;
+            min-height: 54px !important;
             z-index: 9999 !important;
+            display: flex !important;
             gap: 2px !important;
-            background: rgba(26, 26, 30, 0.65) !important;
+            background: rgba(26, 26, 30, 0.68) !important;
             backdrop-filter: blur(28px) saturate(195%) !important;
             -webkit-backdrop-filter: blur(28px) saturate(195%) !important;
             border: 1px solid rgba(255, 255, 255, 0.18) !important;
@@ -471,9 +480,11 @@ def inject_custom_css() -> None:
             padding: 5px 6px !important;
             box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.34) !important;
             justify-content: space-around !important;
+            align-items: center !important;
             flex-wrap: nowrap !important;
             overflow: visible !important;
         }}
+        div[data-testid="stTabs"] [role="tablist"]::before,
         div[data-testid="stTabs"] div[data-baseweb="tab-list"]::before {{
             content: "";
             position: absolute;
@@ -483,15 +494,20 @@ def inject_custom_css() -> None:
             pointer-events: none;
         }}
         div[data-baseweb="tab-highlight"],
-        div[data-baseweb="tab-border"] {{
+        div[data-baseweb="tab-border"],
+        div[data-testid="stTabs"] [role="tablist"] > div:not([role="tab"]),
+        div[data-testid="stTabs"] button[aria-label*="Scroll"],
+        div[data-testid="stTabs"] [data-testid="stTabScrollButton"] {{
             display: none !important;
         }}
+        div[data-testid="stTabs"] button[role="tab"],
         button[data-baseweb="tab"] {{
             border-radius: 28px !important;
             padding: 6px 2px !important;
             margin: 0 !important;
+            height: auto !important;
             font-weight: 700 !important;
-            font-size: 0.66rem !important;
+            font-size: 0.65rem !important;
             line-height: 1.2 !important;
             color: #a1a1aa !important;
             white-space: pre-line !important;
@@ -501,18 +517,22 @@ def inject_custom_css() -> None:
             background: transparent !important;
             transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
         }}
+        div[data-testid="stTabs"] button[role="tab"] p,
         button[data-baseweb="tab"] p {{
-            font-size: 0.66rem !important;
+            font-size: 0.65rem !important;
             line-height: 1.2 !important;
             margin: 0 !important;
             white-space: pre-line !important;
         }}
         @media (min-width: 600px) {{
+            div[data-testid="stTabs"] button[role="tab"],
+            div[data-testid="stTabs"] button[role="tab"] p,
             button[data-baseweb="tab"],
             button[data-baseweb="tab"] p {{
                 font-size: 0.76rem !important;
             }}
         }}
+        div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
             background: rgba(255, 255, 255, 0.14) !important;
             color: {RING_EXERCISE} !important;
