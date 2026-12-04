@@ -540,6 +540,62 @@ def render_category_goals(goals_df: pd.DataFrame, category: str) -> None:
             )
 
 
+def compute_recovery_index(
+    recovery_df: pd.DataFrame,
+    sleep_df: pd.DataFrame,
+) -> Tuple[Optional[int], str]:
+    """Beräkna återhämtningsindex (0-100) från sparat värde eller HRV/vilopuls/sömn."""
+    if recovery_df.empty or "log_date" not in recovery_df.columns:
+        return None, "Väntar på iOS Genväg"
+
+    rec_sorted = recovery_df.copy()
+    rec_sorted["log_date_dt"] = pd.to_datetime(rec_sorted["log_date"], errors="coerce")
+    rec_sorted = rec_sorted.sort_values("log_date_dt", ascending=False)
+    latest = rec_sorted.iloc[0]
+
+    hrv = safe_float(latest.get("hrv_ms"))
+    rhr = safe_float(latest.get("resting_hr"))
+    parts: List[str] = []
+    if hrv is not None:
+        parts.append(f"HRV {hrv:.0f} ms")
+    if rhr is not None:
+        parts.append(f"Vilopuls {rhr:.0f} bpm")
+    subtitle = " · ".join(parts) if parts else "Återhämtningsindex"
+
+    explicit_idx = safe_int(latest.get("recovery_index"))
+    if explicit_idx is not None:
+        return max(0, min(100, explicit_idx)), subtitle
+
+    if hrv is None and rhr is None:
+        return None, "Väntar på HRV / vilopuls"
+
+    score = 72.0
+    hrv_series = pd.to_numeric(rec_sorted.get("hrv_ms"), errors="coerce").dropna()
+    if hrv is not None and not hrv_series.empty:
+        med_hrv = float(hrv_series.median())
+        score += (hrv - med_hrv) * 0.65
+
+    rhr_series = pd.to_numeric(rec_sorted.get("resting_hr"), errors="coerce").dropna()
+    if rhr is not None and not rhr_series.empty:
+        med_rhr = float(rhr_series.median())
+        score += (med_rhr - rhr) * 1.5
+
+    if not sleep_df.empty and "total_hours" in sleep_df.columns:
+        slp_valid = sleep_df.copy()
+        slp_valid["hrs"] = pd.to_numeric(slp_valid["total_hours"], errors="coerce").fillna(0.0)
+        slp_valid = slp_valid[slp_valid["hrs"] > 0]
+        if not slp_valid.empty:
+            slp_valid["dt"] = pd.to_datetime(slp_valid["sleep_date"], errors="coerce")
+            top_slp = slp_valid.sort_values("dt", ascending=False).iloc[0]
+            slp_hrs = safe_float(top_slp.get("total_hours"), 7.5) or 7.5
+            slp_score = safe_float(top_slp.get("sleep_score"))
+            if slp_score is None:
+                slp_score = max(0.0, min(100.0, (slp_hrs / 8.0) * 100.0))
+            score += (slp_score - 80.0) * 0.2
+
+    return max(20, min(100, int(round(score)))), subtitle
+
+
 # =============================================================================
 # Flik 1: ❤️ Översikt (Apple Hälsa-stil)
 # =============================================================================
@@ -554,40 +610,40 @@ def render_overview_tab(
 
     today_steps = "–"
     steps_sub = "Ingen stegdata ännu"
-    recovery_val = "–"
-    recovery_sub = "Väntar på iOS Genväg"
     if not recovery_df.empty:
         rec_sorted = recovery_df.copy()
         rec_sorted["log_date_dt"] = pd.to_datetime(rec_sorted["log_date"], errors="coerce")
-        rec_sorted = rec_sorted.sort_values("log_date_dt", ascending=False)
-        latest_rec = rec_sorted.iloc[0]
-        steps_num = safe_int(latest_rec.get("steps"))
+        rec_sorted["steps_num"] = pd.to_numeric(rec_sorted.get("steps"), errors="coerce").fillna(0)
+        steps_nonzero = rec_sorted[rec_sorted["steps_num"] > 0]
+        target_rec = steps_nonzero.sort_values("log_date_dt", ascending=False).iloc[0] if not steps_nonzero.empty else rec_sorted.sort_values("log_date_dt", ascending=False).iloc[0]
+        steps_num = safe_int(target_rec.get("steps"))
         if steps_num is not None:
             today_steps = f"{steps_num:,}".replace(",", " ")
-        rec_dt = latest_rec.get("log_date_dt")
+        rec_dt = target_rec.get("log_date_dt")
         if pd.notna(rec_dt):
             steps_sub = f"Senast synkad: {rec_dt.strftime('%Y-%m-%d')}"
-        idx_num = safe_int(latest_rec.get("recovery_index"))
-        if idx_num is not None:
-            recovery_val = f"{idx_num}/100"
-            hrv = safe_float(latest_rec.get("hrv_ms"))
-            recovery_sub = f"HRV: {hrv:.0f} ms" if hrv is not None else "Återhämtningsindex"
+
+    idx_num, recovery_sub = compute_recovery_index(recovery_df, sleep_df)
+    recovery_val = f"{idx_num}/100" if idx_num is not None else "–"
 
     sleep_score_str = "–"
     sleep_sub = "Ingen sömndata ännu"
     if not sleep_df.empty:
         slp_sorted = sleep_df.copy()
         slp_sorted["sleep_date_dt"] = pd.to_datetime(slp_sorted["sleep_date"], errors="coerce")
-        slp_sorted = slp_sorted.sort_values("sleep_date_dt", ascending=False)
-        latest_slp = slp_sorted.iloc[0]
+        slp_sorted["hrs_num"] = pd.to_numeric(slp_sorted.get("total_hours"), errors="coerce").fillna(0.0)
+        slp_valid = slp_sorted[slp_sorted["hrs_num"] > 0]
+        slp_pool = slp_valid if not slp_valid.empty else slp_sorted
+        slp_pool = slp_pool.sort_values("sleep_date_dt", ascending=False)
+        latest_slp = slp_pool.iloc[0]
         score = safe_int(latest_slp.get("sleep_score"))
         hrs = safe_float(latest_slp.get("total_hours"))
         if score is not None:
             sleep_score_str = f"{score}/100"
-        elif hrs is not None:
+        elif hrs is not None and hrs > 0:
             calc_score = max(0, min(100, int(round((hrs / 8.0) * 100))))
             sleep_score_str = f"{calc_score}/100"
-        if hrs is not None:
+        if hrs is not None and hrs > 0:
             sleep_sub = f"Senaste natt: {format_hours_hm(hrs)}"
 
     streak_weeks = compute_training_streak_weeks(workouts_df, strength_df)
@@ -642,11 +698,25 @@ def render_overview_tab(
     total_week_sec = week_run_sec + est_strength_sec
 
     s1, s2, s3 = st.columns(3)
+    total_logged_runs = len(workouts_df) if not workouts_df.empty else 0
+    total_logged_str = 0
+    if not strength_df.empty and "workout_date" in strength_df.columns:
+        total_logged_str = len(
+            strength_df.assign(
+                d=strength_df["workout_date"].astype(str),
+                sn=strength_df.get("session_name", "Pass").fillna("Pass"),
+            )[["d", "sn"]].drop_duplicates()
+        )
+    pass_sub = (
+        f"{week_runs} löp · {week_strength_sessions} styrka denna vecka"
+        if (week_runs + week_strength_sessions) > 0
+        else f"Totalt sparat: {total_logged_runs} pass · {total_logged_str} styrkepass"
+    )
     with s1:
         render_metric_card(
             "Antal pass i veckan",
             f"{week_runs + week_strength_sessions}",
-            f"{week_runs} löppass · {week_strength_sessions} styrkepass",
+            pass_sub,
             accent=APPLE_RED,
             icon="🏋️",
         )
@@ -676,6 +746,8 @@ def render_overview_tab(
             r_chart_df["dt"] = pd.to_datetime(r_chart_df["log_date"], errors="coerce")
             r_chart_df = r_chart_df.dropna(subset=["dt"])
             r_chart_df["steps"] = pd.to_numeric(r_chart_df["steps"], errors="coerce").fillna(0)
+            if (r_chart_df["steps"] > 0).any():
+                r_chart_df = r_chart_df[r_chart_df["steps"] > 0]
             if not r_chart_df.empty:
                 r_chart_df["Vecka"] = r_chart_df["dt"].dt.to_period("W-SUN").apply(lambda p: p.start_time.strftime("%d %b"))
                 r_chart_df["sort_dt"] = r_chart_df["dt"].dt.to_period("W-SUN").apply(lambda p: p.start_time)
@@ -1591,22 +1663,28 @@ def render_sleep_tab(sleep_df: pd.DataFrame) -> None:
     if not sleep_df.empty and "sleep_date" in sleep_df.columns:
         df = sleep_df.copy()
         df["dt"] = pd.to_datetime(df["sleep_date"], errors="coerce")
-        df = df.dropna(subset=["dt"]).sort_values("dt", ascending=False)
+        df["hrs_num"] = pd.to_numeric(df.get("total_hours"), errors="coerce").fillna(0.0)
+        df = df.dropna(subset=["dt"])
+        if (df["hrs_num"] > 0).any():
+            df = df[df["hrs_num"] > 0]
+        df = df.sort_values("dt", ascending=False)
         cutoff = pd.Timestamp(date.today() - timedelta(days=period_choice))
         period_df = df[df["dt"] >= cutoff].sort_values("dt", ascending=True)
-        if period_df.empty:
+        avg_sub = f"Snitt ({period_choice} dagar)"
+        if len(period_df) < 2:
             period_df = df.head(period_choice).sort_values("dt", ascending=True)
+            avg_sub = f"Senaste {len(period_df)} loggade nätter"
 
         avg_hours = pd.to_numeric(period_df.get("total_hours"), errors="coerce").mean()
         latest = df.iloc[0]
         latest_hours = safe_float(latest.get("total_hours"))
         latest_score = safe_int(latest.get("sleep_score"))
-        if latest_score is None and latest_hours is not None:
+        if latest_score is None and latest_hours is not None and latest_hours > 0:
             latest_score = max(0, min(100, int(round((latest_hours / 8.0) * 100))))
 
         c1, c2, c3 = st.columns(3)
         with c1:
-            render_metric_card("Genomsnittlig sömntid", format_hours_hm(avg_hours), f"Snitt ({period_choice} dagar)", accent=APPLE_PURPLE, icon="🛌")
+            render_metric_card("Genomsnittlig sömntid", format_hours_hm(avg_hours), avg_sub, accent=APPLE_PURPLE, icon="🛌")
         with c2:
             render_metric_card(
                 "Senaste nattens sömn",
