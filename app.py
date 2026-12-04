@@ -95,8 +95,8 @@ def inject_custom_css() -> None:
     st.markdown(
         f"""
         <style>
-        #MainMenu, footer {{
-            visibility: hidden;
+        #MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"] {{
+            display: none !important;
         }}
         .stApp {{
             background: radial-gradient(circle at 80% -10%, rgba(252, 76, 2, 0.10) 0%, #0a0a0c 42%, #070709 100%);
@@ -104,12 +104,12 @@ def inject_custom_css() -> None:
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
         }}
         .block-container {{
-            padding: 1rem 1.25rem 3.5rem 1.25rem;
+            padding: 1.15rem 1.25rem 3.5rem 1.25rem !important;
             max-width: 1280px;
         }}
         @media (max-width: 768px) {{
             .block-container {{
-                padding: 0.55rem 0.65rem 3.5rem 0.65rem !important;
+                padding: 0.75rem 0.65rem 3.5rem 0.65rem !important;
             }}
             .apple-card {{
                 padding: 12px 13px !important;
@@ -905,8 +905,8 @@ def compute_map_zoom(coords: List[Tuple[float, float]]) -> int:
     lats = [c[0] for c in coords]
     lons = [c[1] for c in coords]
     span = max(max(lats) - min(lats), max(lons) - min(lons), 0.002)
-    zoom = int(round(math.log2(360.0 / span) - 1.15))
-    return max(10, min(16, zoom))
+    zoom = int(round(math.log2(360.0 / span) - 1.3))
+    return max(10, min(14, zoom))
 
 
 # =============================================================================
@@ -1712,8 +1712,8 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
         )
         tile_map = {
             "Mörk": (
-                "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-                "Esri Dark Gray",
+                "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                "OpenStreetMap",
             ),
             "Topografisk": (
                 "https://tile.opentopomap.org/{z}/{x}/{y}.png",
@@ -1746,6 +1746,12 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                 attr=tile_attr,
                 control_scale=True,
             )
+            if map_style == "Mörk":
+                fmap.get_root().header.add_child(
+                    folium.Element(
+                        "<style>.leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) grayscale(35%); }</style>"
+                    )
+                )
             folium.PolyLine(
                 coords,
                 color=STRAVA_ORANGE,
@@ -1768,7 +1774,7 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                 fill_color=APPLE_RED,
                 tooltip="Mål",
             ).add_to(fmap)
-            fmap.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(18, 18))
+            fmap.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(20, 20), max_zoom=14)
             st_folium(
                 fmap,
                 use_container_width=True,
@@ -1949,64 +1955,52 @@ def render_anatomical_muscle_svg(recovery_map: Dict[str, Dict[str, Any]]) -> Non
     c_ben = recovery_map["Ben/Glutes"]["color"]
     c_core = recovery_map["Core"]["color"]
 
-    svg_html = f"""
-    <div class="apple-card" style="text-align:center; padding: 16px 12px;">
-        <div style="display:flex; justify-content:center; gap:14px; font-size:0.74rem; color:{MUTED_TEXT}; margin-bottom:10px;">
-            <span><span style="color:{APPLE_GREEN};">●</span> Redo</span>
-            <span><span style="color:{APPLE_YELLOW};">●</span> Återhämtar sig</span>
-            <span><span style="color:{APPLE_RED};">●</span> Behöver vila</span>
-        </div>
-        <svg viewBox="0 0 360 315" style="width:100%; max-width:390px; height:auto;">
-            <!-- Framsida silhuett -->
-            <text x="85" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">FRAMSIDA</text>
-            <circle cx="85" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>
-            <path d="M55 62 L115 62 L126 105 L112 108 L108 165 L62 165 L58 108 L44 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>
-            <!-- Axlar fram -->
-            <ellipse cx="47" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>
-            <ellipse cx="123" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>
-            <!-- Bröst -->
-            <path d="M58 68 L83 71 L83 96 L60 93 Z" fill="{c_brost}" fill-opacity="0.75" stroke="{c_brost}" stroke-width="1.2"/>
-            <path d="M112 68 L87 71 L87 96 L110 93 Z" fill="{c_brost}" fill-opacity="0.75" stroke="{c_brost}" stroke-width="1.2"/>
-            <!-- Biceps -->
-            <rect x="36" y="89" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.72" stroke="{c_biceps}" stroke-width="1.2"/>
-            <rect x="122" y="89" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.72" stroke="{c_biceps}" stroke-width="1.2"/>
-            <rect x="33" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>
-            <rect x="127" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>
-            <!-- Core -->
-            <rect x="69" y="100" width="32" height="54" rx="6" fill="{c_core}" fill-opacity="0.72" stroke="{c_core}" stroke-width="1.2"/>
-            <line x1="85" y1="102" x2="85" y2="152" stroke="#141417" stroke-width="1.5"/>
-            <line x1="71" y1="118" x2="99" y2="118" stroke="#141417" stroke-width="1.5"/>
-            <line x1="71" y1="135" x2="99" y2="135" stroke="#141417" stroke-width="1.5"/>
-            <!-- Ben fram -->
-            <path d="M62 167 L83 167 L81 236 L63 236 Z" fill="{c_ben}" fill-opacity="0.72" stroke="{c_ben}" stroke-width="1.2"/>
-            <path d="M87 167 L108 167 L107 236 L89 236 Z" fill="{c_ben}" fill-opacity="0.72" stroke="{c_ben}" stroke-width="1.2"/>
-            <rect x="64" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>
-            <rect x="91" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>
-
-            <!-- Baksida silhuett -->
-            <text x="275" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">BAKSIDA</text>
-            <circle cx="275" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>
-            <path d="M245 62 L305 62 L316 105 L302 108 L298 165 L252 165 L248 108 L234 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>
-            <!-- Axlar bak -->
-            <ellipse cx="237" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>
-            <ellipse cx="313" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>
-            <!-- Rygg (traps + lats) -->
-            <path d="M255 62 L295 62 L301 116 L275 138 L249 116 Z" fill="{c_rygg}" fill-opacity="0.76" stroke="{c_rygg}" stroke-width="1.2"/>
-            <!-- Triceps -->
-            <rect x="226" y="89" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.72" stroke="{c_triceps}" stroke-width="1.2"/>
-            <rect x="312" y="89" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.72" stroke="{c_triceps}" stroke-width="1.2"/>
-            <rect x="223" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>
-            <rect x="317" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>
-            <!-- Glutes & Baklår -->
-            <path d="M252 155 L298 155 L298 192 L252 192 Z" fill="{c_ben}" fill-opacity="0.78" stroke="{c_ben}" stroke-width="1.2"/>
-            <path d="M253 195 L273 195 L271 236 L255 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>
-            <path d="M277 195 L297 195 L295 236 L279 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>
-            <rect x="255" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>
-            <rect x="280" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>
-        </svg>
-    </div>
-    """
-    st.markdown(svg_html, unsafe_allow_html=True)
+    svg_parts = [
+        '<div class="apple-card" style="text-align:center; padding: 16px 12px;">',
+        f'<div style="display:flex; justify-content:center; gap:14px; font-size:0.74rem; color:{MUTED_TEXT}; margin-bottom:10px;">',
+        f'<span><span style="color:{APPLE_GREEN};">●</span> Redo</span>',
+        f'<span><span style="color:{APPLE_YELLOW};">●</span> Återhämtar sig</span>',
+        f'<span><span style="color:{APPLE_RED};">●</span> Behöver vila</span>',
+        '</div>',
+        '<svg viewBox="0 0 360 315" style="width:100%; max-width:390px; height:auto;">',
+        '<text x="85" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">FRAMSIDA</text>',
+        '<circle cx="85" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>',
+        '<path d="M55 62 L115 62 L126 105 L112 108 L108 165 L62 165 L58 108 L44 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>',
+        f'<ellipse cx="47" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
+        f'<ellipse cx="123" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
+        f'<path d="M58 68 L83 71 L83 96 L60 93 Z" fill="{c_brost}" fill-opacity="0.75" stroke="{c_brost}" stroke-width="1.2"/>',
+        f'<path d="M112 68 L87 71 L87 96 L110 93 Z" fill="{c_brost}" fill-opacity="0.75" stroke="{c_brost}" stroke-width="1.2"/>',
+        f'<rect x="36" y="89" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.72" stroke="{c_biceps}" stroke-width="1.2"/>',
+        f'<rect x="122" y="89" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.72" stroke="{c_biceps}" stroke-width="1.2"/>',
+        '<rect x="33" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        '<rect x="127" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        f'<rect x="69" y="100" width="32" height="54" rx="6" fill="{c_core}" fill-opacity="0.72" stroke="{c_core}" stroke-width="1.2"/>',
+        '<line x1="85" y1="102" x2="85" y2="152" stroke="#141417" stroke-width="1.5"/>',
+        '<line x1="71" y1="118" x2="99" y2="118" stroke="#141417" stroke-width="1.5"/>',
+        '<line x1="71" y1="135" x2="99" y2="135" stroke="#141417" stroke-width="1.5"/>',
+        f'<path d="M62 167 L83 167 L81 236 L63 236 Z" fill="{c_ben}" fill-opacity="0.72" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<path d="M87 167 L108 167 L107 236 L89 236 Z" fill="{c_ben}" fill-opacity="0.72" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<rect x="64" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
+        f'<rect x="91" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
+        '<text x="275" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">BAKSIDA</text>',
+        '<circle cx="275" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>',
+        '<path d="M245 62 L305 62 L316 105 L302 108 L298 165 L252 165 L248 108 L234 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>',
+        f'<ellipse cx="237" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
+        f'<ellipse cx="313" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
+        f'<path d="M255 62 L295 62 L301 116 L275 138 L249 116 Z" fill="{c_rygg}" fill-opacity="0.76" stroke="{c_rygg}" stroke-width="1.2"/>',
+        f'<rect x="226" y="89" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.72" stroke="{c_triceps}" stroke-width="1.2"/>',
+        f'<rect x="312" y="89" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.72" stroke="{c_triceps}" stroke-width="1.2"/>',
+        '<rect x="223" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        '<rect x="317" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        f'<path d="M252 155 L298 155 L298 192 L252 192 Z" fill="{c_ben}" fill-opacity="0.78" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<path d="M253 195 L273 195 L271 236 L255 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<path d="M277 195 L297 195 L295 236 L279 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<rect x="255" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
+        f'<rect x="280" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
+        '</svg>',
+        '</div>',
+    ]
+    st.markdown("".join(svg_parts), unsafe_allow_html=True)
 
 
 def render_strength_summary_and_1rm(strength_df: pd.DataFrame) -> None:
