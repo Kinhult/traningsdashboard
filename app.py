@@ -3,9 +3,12 @@
 import calendar
 import hmac
 import html
+import io
 import json
 import math
 import xml.etree.ElementTree as ET
+import zipfile
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,8 +31,11 @@ APPLE_GREEN = "#30d158"
 APPLE_YELLOW = "#ffd60a"
 APPLE_PURPLE = "#5e5ce6"
 CARD_BG = "#1c1c1e"
-PAGE_BG = "#0e1117"
+PAGE_BG = "#000000"
 MUTED_TEXT = "#9ca3af"
+RING_MOVE = "#fa114f"
+RING_EXERCISE = "#a2ff00"
+RING_STAND = "#00f0ff"
 
 MUSCLE_GROUPS = [
     "Bröst",
@@ -91,7 +97,7 @@ st.set_page_config(
 
 
 def inject_custom_css() -> None:
-    """Applicera mörkt iPhone-anpassat tema inspirerat av Strava iOS & Apple Hälsa."""
+    """Applicera iOS 26 Liquid Glass + Apple Health / Apple Fitness mörkt iPhone-tema."""
     st.markdown(
         f"""
         <style>
@@ -99,37 +105,37 @@ def inject_custom_css() -> None:
             display: none !important;
         }}
         .stApp {{
-            background: radial-gradient(circle at 80% -10%, rgba(252, 76, 2, 0.10) 0%, #0a0a0c 42%, #070709 100%);
+            background: radial-gradient(circle at 75% -5%, rgba(10, 132, 255, 0.09) 0%, #000000 38%, #000000 100%);
             color: #f5f5f7;
-            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         }}
         .block-container {{
-            padding: 1.15rem 1.25rem 3.5rem 1.25rem !important;
+            padding: 1rem 1.2rem 120px 1.2rem !important;
             max-width: 1280px;
         }}
         @media (max-width: 768px) {{
             .block-container {{
-                padding: 0.75rem 0.65rem 3.5rem 0.65rem !important;
+                padding: 0.65rem 0.65rem 120px 0.65rem !important;
             }}
             .apple-card {{
-                padding: 12px 13px !important;
-                border-radius: 16px !important;
+                padding: 13px 14px !important;
+                border-radius: 20px !important;
             }}
             .apple-card-value {{
                 font-size: 1.32rem !important;
             }}
             .section-title {{
-                font-size: 1.02rem !important;
+                font-size: 1.04rem !important;
                 margin: 12px 0 8px 0 !important;
             }}
         }}
         .apple-card {{
-            background: linear-gradient(180deg, #1a1a1e 0%, #141417 100%);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 18px;
+            background: linear-gradient(180deg, #18181b 0%, #121215 100%);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 22px;
             padding: 15px 17px;
             margin-bottom: 10px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
         }}
         .apple-card-label {{
             font-size: 0.72rem;
@@ -140,7 +146,7 @@ def inject_custom_css() -> None:
             margin-bottom: 5px;
         }}
         .apple-card-value {{
-            font-size: 1.58rem;
+            font-size: 1.56rem;
             font-weight: 800;
             line-height: 1.15;
             color: #ffffff;
@@ -149,6 +155,98 @@ def inject_custom_css() -> None:
             font-size: 0.76rem;
             color: #a1a1aa;
             margin-top: 5px;
+        }}
+        .ios-header-bar {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }}
+        .hk-avatar {{
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 0.85rem;
+            color: #ffffff;
+            flex-shrink: 0;
+        }}
+        .rings-box {{
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            background: linear-gradient(180deg, #18181b 0%, #121215 100%);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 22px;
+            padding: 16px;
+            margin-bottom: 10px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }}
+        .cal-28-grid {{
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 8px;
+            justify-items: center;
+            margin-top: 10px;
+        }}
+        .cal-28-dot {{
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.76rem;
+            font-weight: 700;
+            background: #27272a;
+            color: #a1a1aa;
+        }}
+        .cal-28-dot-on {{
+            background: {STRAVA_ORANGE};
+            color: #ffffff;
+            box-shadow: 0 3px 10px rgba(252, 76, 2, 0.45);
+        }}
+        .cal-28-dot-today {{
+            border: 2px solid #ffffff;
+        }}
+        .spark-row {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background: linear-gradient(180deg, #18181b 0%, #121215 100%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            padding: 14px 16px;
+            margin-bottom: 9px;
+        }}
+        .vitals-strip {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(10, 132, 255, 0.10);
+            border: 1px solid rgba(10, 132, 255, 0.25);
+            border-radius: 14px;
+            padding: 10px 14px;
+            margin-top: 8px;
+        }}
+        .vitals-dots {{
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }}
+        .vital-dot {{
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #60a5fa;
+            border: 2px solid #09090b;
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.9);
         }}
         .kpi-grid-2 {{
             display: grid;
@@ -356,32 +454,69 @@ def inject_custom_css() -> None:
             color: #ffffff;
             margin: 14px 0 8px 0;
         }}
-        div[data-baseweb="tab-list"] {{
-            gap: 6px;
-            background-color: #141417;
-            padding: 6px;
-            border-radius: 16px;
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            overflow-x: auto !important;
+        /* --- FLOATING iOS 26 LIQUID GLASS BOTTOM DOCK --- */
+        div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
+            position: fixed !important;
+            bottom: 14px !important;
+            left: 50% !important;
+            transform: translateX(-50%) !important;
+            width: min(calc(100vw - 18px), 540px) !important;
+            z-index: 9999 !important;
+            gap: 2px !important;
+            background: rgba(26, 26, 30, 0.65) !important;
+            backdrop-filter: blur(28px) saturate(195%) !important;
+            -webkit-backdrop-filter: blur(28px) saturate(195%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
+            border-radius: 36px !important;
+            padding: 5px 6px !important;
+            box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.34) !important;
+            justify-content: space-around !important;
             flex-wrap: nowrap !important;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
+            overflow: visible !important;
         }}
-        div[data-baseweb="tab-list"]::-webkit-scrollbar {{
-            display: none;
+        div[data-testid="stTabs"] div[data-baseweb="tab-list"]::before {{
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: 36px;
+            border-top: 1px solid rgba(255, 255, 255, 0.28);
+            pointer-events: none;
+        }}
+        div[data-baseweb="tab-highlight"],
+        div[data-baseweb="tab-border"] {{
+            display: none !important;
         }}
         button[data-baseweb="tab"] {{
-            border-radius: 11px !important;
-            padding: 8px 13px !important;
+            border-radius: 28px !important;
+            padding: 6px 2px !important;
+            margin: 0 !important;
             font-weight: 700 !important;
-            font-size: 0.86rem !important;
+            font-size: 0.66rem !important;
+            line-height: 1.2 !important;
             color: #a1a1aa !important;
-            white-space: nowrap !important;
-            flex-shrink: 0 !important;
+            white-space: pre-line !important;
+            text-align: center !important;
+            flex: 1 1 0 !important;
+            min-width: 0 !important;
+            background: transparent !important;
+            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+        }}
+        button[data-baseweb="tab"] p {{
+            font-size: 0.66rem !important;
+            line-height: 1.2 !important;
+            margin: 0 !important;
+            white-space: pre-line !important;
+        }}
+        @media (min-width: 600px) {{
+            button[data-baseweb="tab"],
+            button[data-baseweb="tab"] p {{
+                font-size: 0.76rem !important;
+            }}
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
-            background-color: {STRAVA_ORANGE} !important;
-            color: #ffffff !important;
+            background: rgba(255, 255, 255, 0.14) !important;
+            color: {RING_EXERCISE} !important;
+            box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38), 0 4px 12px rgba(0, 0, 0, 0.32) !important;
         }}
         div[data-testid="stMetric"] {{
             background-color: {CARD_BG};
@@ -909,8 +1044,688 @@ def compute_map_zoom(coords: List[Tuple[float, float]]) -> int:
     return max(10, min(14, zoom))
 
 
+def _svg_sparkline(values: List[float], highlight_color: str) -> str:
+    """Skapa kompakt inline SVG-stapeldiagram som i Apple Hälsa."""
+    if not values:
+        return ""
+    max_v = max(values) if max(values) > 0 else 1.0
+    n = len(values)
+    bar_w = 5
+    gap = 3
+    width = n * (bar_w + gap)
+    height = 34
+    rects: List[str] = []
+    for idx, val in enumerate(values):
+        h = max(4, int(round((val / max_v) * (height - 4))))
+        y = height - h
+        x = idx * (bar_w + gap)
+        fill = highlight_color if idx == n - 1 else "#3f3f46"
+        rects.append(f'<rect x="{x}" y="{y}" width="{bar_w}" height="{h}" rx="2" fill="{fill}"/>')
+    return f'<svg width="{width}" height="{height}" viewBox="0 0 {width} {height}">{"".join(rects)}</svg>'
+
+
+def render_activity_rings_card(
+    workouts_df: pd.DataFrame,
+    strength_df: pd.DataFrame,
+    recovery_df: pd.DataFrame,
+) -> None:
+    """Rendera Apple Watch Aktivitetsringar (Rörelse, Träning, Steg) i SVG."""
+    today = date.today()
+    kcal_val = 0.0
+    steps_val = 0
+    steps_date_str = today.isoformat()
+    if not recovery_df.empty and "log_date" in recovery_df.columns:
+        rec = recovery_df.copy()
+        rec["dt"] = pd.to_datetime(rec["log_date"], errors="coerce")
+        rec["st"] = pd.to_numeric(rec.get("steps"), errors="coerce").fillna(0)
+        rec_nz = rec[rec["st"] > 0]
+        latest = rec_nz.sort_values("dt", ascending=False).iloc[0] if not rec_nz.empty else rec.sort_values("dt", ascending=False).iloc[0]
+        steps_val = safe_int(latest.get("steps"), 0) or 0
+        kcal_val = safe_float(latest.get("active_calories"), 0.0) or 0.0
+        if pd.notna(latest.get("dt")):
+            steps_date_str = latest["dt"].strftime("%Y-%m-%d")
+
+    ex_min = 0
+    if not workouts_df.empty and "start_date" in workouts_df.columns:
+        w = workouts_df.copy()
+        w["dt"] = pd.to_datetime(w["start_date"], utc=True, errors="coerce")
+        w_day = w[w["dt"].dt.date == today]
+        if w_day.empty and not w.empty:
+            latest_d = w["dt"].dropna().max()
+            if pd.notna(latest_d):
+                w_day = w[w["dt"].dt.date == latest_d.date()]
+        ex_min += int(round((pd.to_numeric(w_day.get("moving_time_s"), errors="coerce").fillna(0).sum()) / 60.0))
+        if kcal_val <= 0:
+            kcal_val = float(pd.to_numeric(w_day.get("calories"), errors="coerce").fillna(0).sum())
+
+    if not strength_df.empty and "workout_date" in strength_df.columns:
+        s_today = strength_df[pd.to_datetime(strength_df["workout_date"], errors="coerce").dt.date == today]
+        if not s_today.empty:
+            ex_min += 45
+
+    move_goal, ex_goal, step_goal = 600.0, 45.0, 10000.0
+    p_move = min(1.0, kcal_val / move_goal) if kcal_val > 0 else 0.04
+    p_ex = min(1.0, ex_min / ex_goal) if ex_min > 0 else 0.04
+    p_step = min(1.0, steps_val / step_goal) if steps_val > 0 else 0.04
+
+    r1, r2, r3 = 52, 39, 26
+    c1, c2, c3 = 2 * math.pi * r1, 2 * math.pi * r2, 2 * math.pi * r3
+    o1, o2, o3 = c1 * (1 - p_move), c2 * (1 - p_ex), c3 * (1 - p_step)
+
+    rings_svg = (
+        '<svg width="122" height="122" viewBox="0 0 124 124" style="flex-shrink:0;">'
+        f'<circle cx="62" cy="62" r="{r1}" fill="none" stroke="rgba(250,17,79,0.22)" stroke-width="11"/>'
+        f'<circle cx="62" cy="62" r="{r1}" fill="none" stroke="{RING_MOVE}" stroke-width="11" stroke-linecap="round" '
+        f'stroke-dasharray="{c1:.1f}" stroke-dashoffset="{o1:.1f}" transform="rotate(-90 62 62)"/>'
+        f'<circle cx="62" cy="62" r="{r2}" fill="none" stroke="rgba(162,255,0,0.22)" stroke-width="11"/>'
+        f'<circle cx="62" cy="62" r="{r2}" fill="none" stroke="{RING_EXERCISE}" stroke-width="11" stroke-linecap="round" '
+        f'stroke-dasharray="{c2:.1f}" stroke-dashoffset="{o2:.1f}" transform="rotate(-90 62 62)"/>'
+        f'<circle cx="62" cy="62" r="{r3}" fill="none" stroke="rgba(0,240,255,0.22)" stroke-width="11"/>'
+        f'<circle cx="62" cy="62" r="{r3}" fill="none" stroke="{RING_STAND}" stroke-width="11" stroke-linecap="round" '
+        f'stroke-dasharray="{c3:.1f}" stroke-dashoffset="{o3:.1f}" transform="rotate(-90 62 62)"/>'
+        '</svg>'
+    )
+    html_out = "".join(
+        [
+            '<div class="rings-box">',
+            rings_svg,
+            '<div style="flex:1; min-width:0;">',
+            f'<div style="font-size:0.74rem; font-weight:700; color:{MUTED_TEXT}; text-transform:uppercase; margin-bottom:4px;">Aktivitetsringar · {esc(steps_date_str)}</div>',
+            f'<div style="font-size:0.86rem; color:#d4d4d8;">Rörelse <strong style="color:{RING_MOVE}; font-size:1.05rem;">{int(round(kcal_val))}/{int(move_goal)} KCAL</strong></div>',
+            f'<div style="font-size:0.86rem; color:#d4d4d8; margin-top:3px;">Träning <strong style="color:{RING_EXERCISE}; font-size:1.05rem;">{ex_min}/{int(ex_goal)} MIN</strong></div>',
+            f'<div style="font-size:0.86rem; color:#d4d4d8; margin-top:3px;">Steg <strong style="color:{RING_STAND}; font-size:1.05rem;">{steps_val:,}/{int(step_goal):,}</strong></div>'.replace(",", " "),
+            '</div>',
+            '</div>',
+        ]
+    )
+    st.markdown(html_out, unsafe_allow_html=True)
+
+
+def render_training_load_card(
+    workouts_df: pd.DataFrame,
+    strength_df: pd.DataFrame,
+    recovery_df: pd.DataFrame,
+    sleep_df: pd.DataFrame,
+) -> None:
+    """Rendera Apple Fitness Träningsbelastning (7 d vs 28 d) + Vitalparametrar över natten."""
+    st.markdown('<div class="section-title">📊 Träningsbelastning & Vitalparametrar</div>', unsafe_allow_html=True)
+    daily_load: Dict[date, float] = defaultdict(float)
+
+    if not workouts_df.empty and "start_date" in workouts_df.columns:
+        w = workouts_df.copy()
+        w["dt"] = pd.to_datetime(w["start_date"], utc=True, errors="coerce")
+        for _, row in w.dropna(subset=["dt"]).iterrows():
+            mins = (safe_float(row.get("moving_time_s"), 0.0) or 0.0) / 60.0
+            hr = safe_float(row.get("average_heartrate"), 145.0) or 145.0
+            factor = max(0.8, min(1.8, hr / 130.0))
+            daily_load[row["dt"].date()] += mins * factor
+
+    if not strength_df.empty and "workout_date" in strength_df.columns:
+        s = strength_df.copy()
+        s["dt"] = pd.to_datetime(s["workout_date"], errors="coerce")
+        s = s.dropna(subset=["dt"])
+        if not s.empty:
+            unique_s = s.assign(
+                d=s["dt"].dt.date,
+                sn=s.get("session_name", "Pass").fillna("Pass"),
+            )[["d", "sn"]].drop_duplicates()
+            for _, row in unique_s.iterrows():
+                daily_load[row["d"]] += 48.0
+
+    end_d = max(daily_load.keys()) if daily_load else date.today()
+    if (date.today() - end_d).days <= 28:
+        end_d = date.today()
+
+    dates_seq = [end_d - timedelta(days=i) for i in range(27, -1, -1)]
+    loads = [daily_load.get(d, 0.0) for d in dates_seq]
+    load_7d = sum(loads[-7:]) / 7.0
+    load_28d = sum(loads) / 28.0
+    if load_28d > 0.1:
+        pct_diff = int(round(((load_7d - load_28d) / load_28d) * 100.0))
+    else:
+        pct_diff = 0
+
+    if pct_diff >= 20:
+        status_label, status_color = "Över", "#ec4899"
+    elif pct_diff <= -18:
+        status_label, status_color = "Under", "#818cf8"
+    else:
+        status_label, status_color = "Stadig", APPLE_BLUE
+
+    sign_str = f"+{pct_diff}%" if pct_diff > 0 else f"{pct_diff}%"
+    st.markdown(
+        "".join(
+            [
+                '<div class="apple-card" style="padding-bottom:10px;">',
+                f'<div style="font-size:1.35rem; font-weight:800; color:{status_color};">{status_label}</div>',
+                f'<div style="font-size:0.75rem; font-weight:700; color:{MUTED_TEXT}; letter-spacing:0.03em; margin-top:2px;">',
+                f'<span style="color:{status_color};">{sign_str}</span> · BELASTNING ÖVER 7 DAGAR vs. 28 DAGAR (t.o.m. {end_d.strftime("%d %b")})',
+                '</div>',
+                '</div>',
+            ]
+        ),
+        unsafe_allow_html=True,
+    )
+
+    if sum(loads) > 0:
+        chart_rows: List[Dict[str, Any]] = []
+        for idx, d in enumerate(dates_seq):
+            w7 = sum(loads[max(0, idx - 6) : idx + 1]) / float(min(7, idx + 1))
+            w28 = sum(loads[: idx + 1]) / float(idx + 1)
+            d_lbl = d.strftime("%d %b")
+            chart_rows.append({"Datum": d_lbl, "Sort": idx, "Belastning": round(w7, 1), "Serie": "7 dagar"})
+            chart_rows.append({"Datum": d_lbl, "Sort": idx, "Belastning": round(w28, 1), "Serie": "28 dagar"})
+        tl_df = pd.DataFrame(chart_rows)
+        tl_chart = (
+            alt.Chart(tl_df)
+            .mark_line(point=True, strokeWidth=2.5)
+            .encode(
+                x=alt.X("Datum:N", sort=list(tl_df["Datum"].unique()), title=""),
+                y=alt.Y("Belastning:Q", title="Belastning"),
+                color=alt.Color("Serie:N", scale=alt.Scale(domain=["7 dagar", "28 dagar"], range=["#a855f7", "#e4e4e7"])),
+                tooltip=["Datum", "Serie", "Belastning"],
+            )
+        )
+        st.altair_chart(style_altair_dark(tl_chart, height=175), use_container_width=True)
+
+    # Vitalparametrar över natten (4 lysande blå prickar som i Apple Fitness)
+    vitals_status = "Typiskt"
+    if not recovery_df.empty:
+        hrv_vals = pd.to_numeric(recovery_df.get("hrv_ms"), errors="coerce").dropna()
+        if len(hrv_vals) >= 3 and hrv_vals.iloc[0] < hrv_vals.median() * 0.78:
+            vitals_status = "Avvikande"
+
+    st.markdown(
+        "".join(
+            [
+                '<div class="vitals-strip">',
+                '<div>',
+                f'<div style="font-size:0.78rem; color:{MUTED_TEXT}; font-weight:600;">Vitalparametrar över natten</div>',
+                f'<div style="font-size:1.05rem; font-weight:800; color:{APPLE_BLUE};">{vitals_status}</div>',
+                '</div>',
+                '<div style="text-align:center;">',
+                '<div class="vitals-dots"><div class="vital-dot"></div><div class="vital-dot"></div><div class="vital-dot"></div><div class="vital-dot"></div></div>',
+                '<div style="font-size:0.72rem; color:#93c5fd; margin-top:4px;">❤️ 🫁 ⚡ 🛌</div>',
+                '</div>',
+                '</div>',
+            ]
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+def render_four_week_calendar(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) -> None:
+    """Rendera Apple Hälsa-inspirerad 4-veckors träningskalender med orangea cirklar."""
+    active_dates = set()
+    if not workouts_df.empty and "start_date" in workouts_df.columns:
+        for dt_v in pd.to_datetime(workouts_df["start_date"], utc=True, errors="coerce").dropna():
+            active_dates.add(dt_v.date())
+    if not strength_df.empty and "workout_date" in strength_df.columns:
+        for dt_v in pd.to_datetime(strength_df["workout_date"], errors="coerce").dropna():
+            active_dates.add(dt_v.date())
+
+    today = date.today()
+    this_monday = today - timedelta(days=today.weekday())
+    start_4w = this_monday - timedelta(days=21)
+    days_28 = [start_4w + timedelta(days=i) for i in range(28)]
+    active_28 = sum(1 for d in days_28 if d in active_dates)
+
+    day_headers = "".join(f'<div style="font-size:0.7rem; color:{MUTED_TEXT}; font-weight:700;">{n}</div>' for n in ["mån", "tis", "ons", "tors", "fre", "lör", "sön"])
+    dots = []
+    for d in days_28:
+        cls = "cal-28-dot"
+        if d in active_dates:
+            cls += " cal-28-dot-on"
+        if d == today:
+            cls += " cal-28-dot-today"
+        dots.append(f'<div class="{cls}" title="{d.isoformat()}">{d.day}</div>')
+
+    st.markdown(
+        "".join(
+            [
+                '<div class="apple-card">',
+                f'<div style="font-size:0.76rem; font-weight:700; color:{STRAVA_ORANGE};">🔥 Träningspass · Senaste 4 veckorna</div>',
+                f'<div style="font-size:0.96rem; font-weight:700; color:#ffffff; margin-top:4px;">Under de senaste 4 veckorna har du tränat {active_28} olika dagar.</div>',
+                f'<div class="cal-28-grid">{day_headers}{"".join(dots)}</div>',
+                '</div>',
+            ]
+        ),
+        unsafe_allow_html=True,
+    )
+
+
+def render_health_sparkline_cards(recovery_df: pd.DataFrame, sleep_df: pd.DataFrame) -> None:
+    """Rendera Apple Hälsa-kort med inbäddade SVG-staplar (Steg, Vilopuls, HRV, Sömn)."""
+    st.markdown('<div class="section-title">❤️ Alla hälsodata</div>', unsafe_allow_html=True)
+    cards: List[str] = []
+
+    if not recovery_df.empty and "log_date" in recovery_df.columns:
+        rec = recovery_df.copy()
+        rec["dt"] = pd.to_datetime(rec["log_date"], errors="coerce")
+        rec = rec.dropna(subset=["dt"]).sort_values("dt", ascending=True)
+
+        st_series = pd.to_numeric(rec.get("steps"), errors="coerce").fillna(0)
+        st_nz = st_series[st_series > 0].tail(10).tolist()
+        if st_nz:
+            latest_s = int(round(st_nz[-1]))
+            cards.append(
+                "".join(
+                    [
+                        '<div class="spark-row">',
+                        '<div>',
+                        f'<div style="font-size:0.78rem; font-weight:700; color:{STRAVA_ORANGE};">🔥 Steg</div>',
+                        f'<div style="font-size:1.45rem; font-weight:800; color:#ffffff;">{latest_s:,} <span style="font-size:0.85rem; color:{MUTED_TEXT}; font-weight:600;">steg</span></div>'.replace(",", " "),
+                        '</div>',
+                        _svg_sparkline(st_nz, STRAVA_ORANGE),
+                        '</div>',
+                    ]
+                )
+            )
+
+        rhr_series = pd.to_numeric(rec.get("resting_hr"), errors="coerce").dropna().tail(10).tolist()
+        if rhr_series:
+            cards.append(
+                "".join(
+                    [
+                        '<div class="spark-row">',
+                        '<div>',
+                        f'<div style="font-size:0.78rem; font-weight:700; color:{APPLE_RED};">💗 Vilopuls</div>',
+                        f'<div style="font-size:1.45rem; font-weight:800; color:#ffffff;">{int(round(rhr_series[-1]))} <span style="font-size:0.85rem; color:{MUTED_TEXT}; font-weight:600;">slag/min</span></div>',
+                        '</div>',
+                        _svg_sparkline(rhr_series, APPLE_RED),
+                        '</div>',
+                    ]
+                )
+            )
+
+        hrv_series = pd.to_numeric(rec.get("hrv_ms"), errors="coerce").dropna().tail(10).tolist()
+        if hrv_series:
+            cards.append(
+                "".join(
+                    [
+                        '<div class="spark-row">',
+                        '<div>',
+                        f'<div style="font-size:0.78rem; font-weight:700; color:{APPLE_BLUE};">⚡ HRV</div>',
+                        f'<div style="font-size:1.45rem; font-weight:800; color:#ffffff;">{hrv_series[-1]:.0f} <span style="font-size:0.85rem; color:{MUTED_TEXT}; font-weight:600;">ms</span></div>',
+                        '</div>',
+                        _svg_sparkline(hrv_series, APPLE_BLUE),
+                        '</div>',
+                    ]
+                )
+            )
+
+    if not sleep_df.empty and "sleep_date" in sleep_df.columns:
+        slp = sleep_df.copy()
+        slp["dt"] = pd.to_datetime(slp["sleep_date"], errors="coerce")
+        slp["hrs"] = pd.to_numeric(slp.get("total_hours"), errors="coerce").fillna(0.0)
+        slp_v = slp[slp["hrs"] > 0].dropna(subset=["dt"]).sort_values("dt", ascending=True)
+        slp_vals = slp_v["hrs"].tail(10).tolist()
+        if slp_vals:
+            cards.append(
+                "".join(
+                    [
+                        '<div class="spark-row">',
+                        '<div>',
+                        f'<div style="font-size:0.78rem; font-weight:700; color:{APPLE_PURPLE};">🛌 Sömn</div>',
+                        f'<div style="font-size:1.45rem; font-weight:800; color:#ffffff;">{format_hours_hm(slp_vals[-1])}</div>',
+                        '</div>',
+                        _svg_sparkline(slp_vals, APPLE_PURPLE),
+                        '</div>',
+                    ]
+                )
+            )
+
+    if cards:
+        st.markdown("".join(cards), unsafe_allow_html=True)
+
+
+def _upsert_batched(supabase: Client, table: str, rows: List[Dict[str, Any]], on_conflict: str, chunk: int = 40) -> None:
+    """Upserta listor i säkra batchar till Supabase."""
+    for i in range(0, len(rows), chunk):
+        supabase.table(table).upsert(rows[i : i + chunk], on_conflict=on_conflict).execute()
+
+
+def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str, int]:
+    """Streama Apple Hälsa export.zip och synka all historik till Supabase utan dubbletter."""
+    supabase = init_supabase()
+    if supabase is None:
+        raise RuntimeError("Supabase är inte konfigurerat i Secrets.")
+
+    cutoff_date = date.today() - timedelta(days=days_back) if days_back > 0 else date(1970, 1, 1)
+    cutoff_str = cutoff_date.isoformat()
+
+    steps_by_day_src: Dict[str, Dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    cal_by_day_src: Dict[str, Dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    hrv_by_day: Dict[str, List[float]] = defaultdict(list)
+    rhr_by_day: Dict[str, List[float]] = defaultdict(list)
+    resp_by_day: Dict[str, List[float]] = defaultdict(list)
+    sleep_by_day: Dict[str, Dict[str, float]] = defaultdict(lambda: {"deep": 0.0, "rem": 0.0, "core": 0.0, "other": 0.0, "awake": 0.0})
+    weight_by_day: Dict[str, float] = {}
+    height_by_day: Dict[str, float] = {}
+    workouts_parsed: List[Dict[str, Any]] = []
+    strength_parsed: List[Dict[str, Any]] = []
+
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        names = zf.namelist()
+        export_xml_name = next((n for n in names if n.lower().endswith("export.xml")), None)
+        if not export_xml_name:
+            raise ValueError("Hittade ingen export.xml inuti zip-filen.")
+
+        gpx_index: Dict[str, str] = {}
+        for n in names:
+            if n.lower().endswith(".gpx"):
+                gpx_index[n.lower()] = n
+                gpx_index[n.rsplit("/", 1)[-1].lower()] = n
+
+        with zf.open(export_xml_name) as xml_stream:
+            context = ET.iterparse(xml_stream, events=("end",))
+            for _, elem in context:
+                tag = elem.tag.rsplit("}", 1)[-1]
+                if tag == "Record":
+                    rec_type = elem.attrib.get("type", "")
+                    start_raw = elem.attrib.get("startDate", "")
+                    end_raw = elem.attrib.get("endDate", "")
+                    d_str = start_raw[:10]
+                    if len(d_str) == 10 and d_str >= cutoff_str:
+                        src = elem.attrib.get("sourceName", "Unknown")
+                        val_raw = elem.attrib.get("value", "")
+                        if rec_type == "HKQuantityTypeIdentifierStepCount":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                steps_by_day_src[d_str][src] += v
+                        elif rec_type == "HKQuantityTypeIdentifierActiveEnergyBurned":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                unit = elem.attrib.get("unit", "kcal").lower()
+                                cal_by_day_src[d_str][src] += (v / 4.184) if unit == "kj" else v
+                        elif rec_type == "HKQuantityTypeIdentifierHeartRateVariabilitySDNN":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                hrv_by_day[d_str].append(v)
+                        elif rec_type == "HKQuantityTypeIdentifierRestingHeartRate":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                rhr_by_day[d_str].append(v)
+                        elif rec_type == "HKQuantityTypeIdentifierRespiratoryRate":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                resp_by_day[d_str].append(v)
+                        elif rec_type == "HKQuantityTypeIdentifierBodyMass":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                weight_by_day[d_str] = v
+                        elif rec_type == "HKQuantityTypeIdentifierHeight":
+                            v = safe_float(val_raw)
+                            if v is not None and v > 0:
+                                height_by_day[d_str] = v * 100.0 if v < 3.0 else v
+                        elif rec_type == "HKCategoryTypeIdentifierSleepAnalysis":
+                            if "InBed" not in val_raw and len(start_raw) >= 19 and len(end_raw) >= 19:
+                                try:
+                                    t1 = datetime.strptime(start_raw[:19], "%Y-%m-%d %H:%M:%S")
+                                    t2 = datetime.strptime(end_raw[:19], "%Y-%m-%d %H:%M:%S")
+                                    hrs = max(0.0, (t2 - t1).total_seconds() / 3600.0)
+                                    wake_d = end_raw[:10]
+                                    if "AsleepDeep" in val_raw:
+                                        sleep_by_day[wake_d]["deep"] += hrs
+                                    elif "AsleepREM" in val_raw:
+                                        sleep_by_day[wake_d]["rem"] += hrs
+                                    elif "AsleepCore" in val_raw:
+                                        sleep_by_day[wake_d]["core"] += hrs
+                                    elif "Awake" in val_raw:
+                                        sleep_by_day[wake_d]["awake"] += hrs
+                                    elif "Asleep" in val_raw:
+                                        sleep_by_day[wake_d]["other"] += hrs
+                                except ValueError:
+                                    pass
+                    elem.clear()
+
+                elif tag == "Workout":
+                    start_raw = elem.attrib.get("startDate", "")
+                    d_str = start_raw[:10]
+                    if len(d_str) == 10 and d_str >= cutoff_str and len(start_raw) >= 19:
+                        act_type = elem.attrib.get("workoutActivityType", "HKWorkoutActivityTypeRunning")
+                        dur_val = safe_float(elem.attrib.get("duration"), 0.0) or 0.0
+                        dur_unit = elem.attrib.get("durationUnit", "min").lower()
+                        dur_min = dur_val / 60.0 if dur_unit == "s" else dur_val
+                        dist_val = safe_float(elem.attrib.get("totalDistance"), 0.0) or 0.0
+                        dist_unit = elem.attrib.get("totalDistanceUnit", "km").lower()
+                        dist_m = dist_val if dist_unit == "m" else dist_val * 1000.0
+                        cal_val = safe_float(elem.attrib.get("totalEnergyBurned"), 0.0) or 0.0
+                        cal_unit = elem.attrib.get("totalEnergyBurnedUnit", "kcal").lower()
+                        if cal_unit == "kj":
+                            cal_val = cal_val / 4.184
+
+                        avg_hr = None
+                        max_hr = None
+                        gpx_path = None
+                        for sub in elem.iter():
+                            st_tag = sub.tag.rsplit("}", 1)[-1]
+                            if st_tag == "WorkoutStatistics":
+                                st_t = sub.attrib.get("type", "")
+                                if "HeartRate" in st_t:
+                                    avg_hr = safe_float(sub.attrib.get("average")) or avg_hr
+                                    max_hr = safe_float(sub.attrib.get("maximum")) or max_hr
+                                elif "Distance" in st_t and dist_m <= 0:
+                                    s_d = safe_float(sub.attrib.get("sum"), 0.0) or 0.0
+                                    s_u = sub.attrib.get("unit", "km").lower()
+                                    dist_m = s_d if s_u == "m" else s_d * 1000.0
+                                elif "ActiveEnergyBurned" in st_t and cal_val <= 0:
+                                    s_c = safe_float(sub.attrib.get("sum"), 0.0) or 0.0
+                                    s_cu = sub.attrib.get("unit", "kcal").lower()
+                                    cal_val = s_c / 4.184 if s_cu == "kj" else s_c
+                            elif st_tag == "FileReference":
+                                ref_p = (sub.attrib.get("path") or "").lstrip("/").lower()
+                                if ref_p in gpx_index:
+                                    gpx_path = gpx_index[ref_p]
+                                elif ref_p.rsplit("/", 1)[-1] in gpx_index:
+                                    gpx_path = gpx_index[ref_p.rsplit("/", 1)[-1]]
+
+                        try:
+                            start_dt = datetime.strptime(start_raw[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                        except ValueError:
+                            start_dt = datetime.now(timezone.utc)
+
+                        if "Strength" in act_type:
+                            hr_txt = f"{int(round(avg_hr))} bpm" if avg_hr else "–"
+                            strength_parsed.append(
+                                {
+                                    "workout_date": d_str,
+                                    "session_name": "Traditionell styrketräning",
+                                    "muscle_groups": ["Bröst", "Rygg", "Ben/Glutes"],
+                                    "exercise": "Styrkepass (Apple Hälsa)",
+                                    "sets": 1,
+                                    "reps": 1,
+                                    "weight_kg": 0,
+                                    "notes": f"{int(round(dur_min))} min · Snittpuls {hr_txt}",
+                                }
+                            )
+                        else:
+                            nice_map = {
+                                "Running": "Utomhuslöpning (Apple Watch)",
+                                "Cycling": "Cykling (Apple Watch)",
+                                "Walking": "Promenad (Apple Watch)",
+                                "Badminton": "Badminton (Apple Watch)",
+                                "StairClimbing": "Trappmaskin (Apple Watch)",
+                            }
+                            short_t = act_type.replace("HKWorkoutActivityType", "")
+                            nice_name = nice_map.get(short_t, f"{short_t} (Apple Watch)")
+                            sport_t = "Ride" if "Cycl" in short_t else "Run"
+
+                            if gpx_path:
+                                try:
+                                    gpx_rec = parse_gpx_workout(zf.read(gpx_path), nice_name)
+                                    gpx_rec["name"] = nice_name
+                                    gpx_rec["sport_type"] = sport_t
+                                    gpx_rec["strava_id"] = int(start_dt.timestamp())
+                                    gpx_rec["start_date"] = start_dt.isoformat()
+                                    if avg_hr and not gpx_rec.get("average_heartrate"):
+                                        gpx_rec["average_heartrate"] = round(avg_hr, 1)
+                                    if max_hr and not gpx_rec.get("max_heartrate"):
+                                        gpx_rec["max_heartrate"] = round(max_hr, 1)
+                                    if cal_val > 0:
+                                        gpx_rec["calories"] = round(cal_val)
+                                    workouts_parsed.append(gpx_rec)
+                                    elem.clear()
+                                    continue
+                                except Exception:
+                                    pass
+
+                            moving_s = max(1, int(round(dur_min * 60.0)))
+                            avg_spd = round(dist_m / float(moving_s), 4) if dist_m > 0 else None
+                            workouts_parsed.append(
+                                {
+                                    "strava_id": int(start_dt.timestamp()),
+                                    "name": nice_name,
+                                    "sport_type": sport_t,
+                                    "start_date": start_dt.isoformat(),
+                                    "distance_m": round(dist_m, 1),
+                                    "moving_time_s": moving_s,
+                                    "elapsed_time_s": moving_s,
+                                    "total_elevation_gain": 0.0,
+                                    "average_speed": avg_spd,
+                                    "gap_speed": avg_spd,
+                                    "calories": round(cal_val) if cal_val > 0 else None,
+                                    "average_heartrate": round(avg_hr, 1) if avg_hr else None,
+                                    "max_heartrate": round(max_hr, 1) if max_hr else None,
+                                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                                }
+                            )
+                    elem.clear()
+
+    # Bygg och spara recovery-rader (undvik dubbelräkning genom att välja Apple Watch eller maxkälla per dag)
+    all_rec_dates = set(steps_by_day_src.keys()) | set(cal_by_day_src.keys()) | set(hrv_by_day.keys()) | set(rhr_by_day.keys())
+    rec_rows: List[Dict[str, Any]] = []
+    for d_str in sorted(all_rec_dates):
+        src_steps = steps_by_day_src.get(d_str, {})
+        watch_s = [v for k, v in src_steps.items() if "watch" in k.lower()]
+        day_steps = int(round(max(watch_s) if watch_s else (max(src_steps.values()) if src_steps else 0)))
+
+        src_cal = cal_by_day_src.get(d_str, {})
+        watch_c = [v for k, v in src_cal.items() if "watch" in k.lower()]
+        day_cal = round(max(watch_c) if watch_c else (max(src_cal.values()) if src_cal else 0.0), 1)
+
+        day_hrv = round(sum(hrv_by_day[d_str]) / len(hrv_by_day[d_str]), 1) if hrv_by_day[d_str] else None
+        day_rhr = round(sum(rhr_by_day[d_str]) / len(rhr_by_day[d_str]), 1) if rhr_by_day[d_str] else None
+        idx_val = None
+        if day_hrv is not None or day_rhr is not None:
+            idx_val = max(20, min(100, int(round(65.0 + ((day_hrv - 55.0) * 0.6 if day_hrv else 0.0) + ((52.0 - day_rhr) * 1.2 if day_rhr else 0.0)))))
+
+        rec_rows.append(
+            {
+                "log_date": d_str,
+                "steps": day_steps,
+                "active_calories": day_cal,
+                "hrv_ms": day_hrv,
+                "resting_hr": day_rhr,
+                "recovery_index": idx_val,
+                "source": "apple_health_export",
+            }
+        )
+    if rec_rows:
+        _upsert_batched(supabase, "recovery", rec_rows, on_conflict="log_date")
+
+    # Bygg och spara sömnrader
+    sleep_rows: List[Dict[str, Any]] = []
+    for d_str, stg in sorted(sleep_by_day.items()):
+        tot = stg["deep"] + stg["rem"] + stg["core"] + stg["other"]
+        if tot <= 0.2:
+            continue
+        core_tot = stg["core"] + stg["other"]
+        sc = max(0, min(100, int(round((tot / 8.0) * 100.0))))
+        rhr = round(sum(rhr_by_day[d_str]) / len(rhr_by_day[d_str]), 1) if rhr_by_day.get(d_str) else None
+        resp = round(sum(resp_by_day[d_str]) / len(resp_by_day[d_str]), 1) if resp_by_day.get(d_str) else None
+        sleep_rows.append(
+            {
+                "sleep_date": d_str,
+                "total_hours": round(tot, 2),
+                "deep_hours": round(stg["deep"], 2),
+                "rem_hours": round(stg["rem"], 2),
+                "core_hours": round(core_tot, 2),
+                "awake_hours": round(stg["awake"], 2),
+                "sleep_score": sc,
+                "resting_hr": rhr,
+                "respiratory_rate": resp,
+                "source": "apple_health_export",
+            }
+        )
+    if sleep_rows:
+        _upsert_batched(supabase, "sleep", sleep_rows, on_conflict="sleep_date")
+
+    # Kroppsdata
+    body_rows: List[Dict[str, Any]] = []
+    for d_str in sorted(set(weight_by_day.keys()) | set(height_by_day.keys())):
+        body_rows.append(
+            {
+                "measured_date": d_str,
+                "weight_kg": round(weight_by_day[d_str], 1) if d_str in weight_by_day else None,
+                "height_cm": round(height_by_day[d_str], 0) if d_str in height_by_day else None,
+            }
+        )
+    if body_rows:
+        _upsert_batched(supabase, "body", body_rows, on_conflict="measured_date")
+
+    # Konditionspass & Styrkepass
+    if workouts_parsed:
+        _upsert_batched(supabase, "workouts", workouts_parsed, on_conflict="strava_id", chunk=25)
+
+    inserted_str = 0
+    if strength_parsed:
+        existing_s = supabase.table("strength_logs").select("workout_date, session_name").execute().data or []
+        seen_s = {(str(r.get("workout_date")), str(r.get("session_name"))) for r in existing_s}
+        new_s = [r for r in strength_parsed if (r["workout_date"], r["session_name"]) not in seen_s]
+        if new_s:
+            for i in range(0, len(new_s), 40):
+                supabase.table("strength_logs").insert(new_s[i : i + 40]).execute()
+            inserted_str = len(new_s)
+
+    return {
+        "recovery": len(rec_rows),
+        "sleep": len(sleep_rows),
+        "workouts": len(workouts_parsed),
+        "strength": inserted_str,
+        "body": len(body_rows),
+    }
+
+
+def render_apple_health_zip_importer(key_suffix: str = "main", expanded: bool = False) -> None:
+    """Rendera uploader för Apple Hälsa export.zip för att få in all gammal historik."""
+    with st.expander("📦 Importera ALL historik från Apple Hälsa (export.zip)", expanded=expanded):
+        st.caption(
+            "På iPhone: Öppna **Apple Hälsa** → tryck på din **profilbild (HK)** → scrolla längst ner → "
+            "**Exportera all hälsodata** → ladda upp `export.zip` här så läses all historik in automatiskt!"
+        )
+        c1, c2 = st.columns([2, 1])
+        with c1:
+            zip_file = st.file_uploader(
+                "Välj export.zip från Apple Hälsa",
+                type=["zip"],
+                key=f"ah_zip_{key_suffix}",
+            )
+        with c2:
+            days_choice = st.selectbox(
+                "Hur långt bakåt?",
+                options=[90, 180, 365, 0],
+                index=2,
+                format_func=lambda d: "Alla år" if d == 0 else f"Senaste {d} dagarna",
+                key=f"ah_days_{key_suffix}",
+            )
+
+        if st.button("Läs in all historik till Supabase", type="primary", disabled=zip_file is None, key=f"ah_btn_{key_suffix}"):
+            with st.spinner("Packar upp export.xml och synkar steg, sömn, vilopuls, HRV och pass..."):
+                try:
+                    stats = import_apple_health_zip(zip_file.getvalue(), days_back=int(days_choice))
+                    clear_data_cache()
+                    st.success(
+                        f"Klart! Synkade {stats['recovery']} dagars steg/HRV, {stats['sleep']} sömnnätter, "
+                        f"{stats['workouts']} träningspass och {stats['strength']} styrkepass."
+                    )
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Kunde inte läsa export.zip: {exc}")
+
+
 # =============================================================================
-# Flik 1: ❤️ Översikt (Strava iPhone + Apple Hälsa)
+# Flik 1: ❤️ Översikt (Apple Hälsa / Apple Fitness + Strava)
 # =============================================================================
 def render_overview_tab(
     workouts_df: pd.DataFrame,
@@ -919,8 +1734,13 @@ def render_overview_tab(
     recovery_df: pd.DataFrame,
     goals_df: Optional[pd.DataFrame] = None,
 ) -> None:
-    """Rendera Flik 1: Mobilanpassad översikt i Strava iOS & Apple Hälsa-stil."""
+    """Rendera Flik 1: Mobilanpassad översikt i iOS Apple Hälsa & Apple Fitness-stil."""
     today = date.today()
+    week_start_date = today - timedelta(days=today.weekday())
+    render_apple_health_zip_importer(key_suffix="overview", expanded=False)
+    render_activity_rings_card(workouts_df, strength_df, recovery_df)
+    render_training_load_card(workouts_df, strength_df, recovery_df, sleep_df)
+    render_four_week_calendar(workouts_df, strength_df)
     active_dates = set()
     if not workouts_df.empty and "start_date" in workouts_df.columns:
         for dt_val in pd.to_datetime(workouts_df["start_date"], utc=True, errors="coerce").dropna():
@@ -1229,7 +2049,7 @@ def render_overview_tab(
             )
 
     if feed_items:
-        st.markdown('<div class="section-title">⚡ Senaste aktiviteter</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">⚡ Senaste träningspass</div>', unsafe_allow_html=True)
         feed_items.sort(key=lambda x: x["dt"], reverse=True)
         for item in feed_items[:5]:
             st.markdown(
@@ -1249,6 +2069,8 @@ def render_overview_tab(
                 """,
                 unsafe_allow_html=True,
             )
+
+    render_health_sparkline_cards(recovery_df, sleep_df)
 
 
 # =============================================================================
@@ -1682,18 +2504,18 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
     avg_watts = safe_int(run.get("weighted_average_watts")) or safe_int(run.get("average_watts"))
     suffer = safe_int(run.get("suffer_score"))
 
-    # 10 Strava Premium-mätvärden i responsivt 2x5 (iPhone) / 5x2 (Desktop) rutnät
+    # 10 Apple Fitness / Strava-mätvärden i responsivt 2x5 (iPhone) / 5x2 (Desktop) rutnät
     kpi_cards_html = "".join(
         [
-            build_kpi_card_html("Distans", f"{dist_km:.2f} km", accent=STRAVA_ORANGE),
-            build_kpi_card_html("Tid i rörelse", format_duration(moving_s), accent=STRAVA_ORANGE),
-            build_kpi_card_html("Snittempo", format_pace(avg_speed), accent=STRAVA_ORANGE),
+            build_kpi_card_html("Distans", f"{dist_km:.2f} km", accent=RING_STAND),
+            build_kpi_card_html("Träningstid", format_duration(moving_s), accent=APPLE_YELLOW),
+            build_kpi_card_html("Snittempo", format_pace(avg_speed), accent=RING_STAND),
             build_kpi_card_html("GAP-tempo", format_pace(gap_speed), "Grade Adjusted", accent=APPLE_BLUE),
-            build_kpi_card_html("Höjdökning", f"{elev:.0f} m", accent=APPLE_GREEN),
-            build_kpi_card_html("Kalorier", f"{calories} kcal" if calories is not None else "–", accent=APPLE_YELLOW),
+            build_kpi_card_html("Höjdökning", f"{elev:.0f} m", accent=RING_EXERCISE),
+            build_kpi_card_html("Kalorier", f"{calories} kcal" if calories is not None else "–", accent=RING_MOVE),
             build_kpi_card_html("Snittpuls", f"{avg_hr} bpm" if avg_hr is not None else "–", accent=APPLE_RED),
             build_kpi_card_html("Maxpuls", f"{max_hr} bpm" if max_hr is not None else "–", accent=APPLE_RED),
-            build_kpi_card_html("Snitteffekt", f"{avg_watts} W" if avg_watts is not None else "–", accent=APPLE_PURPLE),
+            build_kpi_card_html("Snittkraft", f"{avg_watts} W" if avg_watts is not None else "–", accent=RING_EXERCISE),
             build_kpi_card_html("Ansträngning", f"{suffer}" if suffer is not None else "–", "Relativ belastning", accent=STRAVA_ORANGE),
         ]
     )
@@ -2634,6 +3456,7 @@ def render_profile_goals_coach_tab(
             """,
             unsafe_allow_html=True,
         )
+        render_apple_health_zip_importer(key_suffix="profile", expanded=False)
 
         with st.form("body_form"):
             bf1, bf2, bf3 = st.columns(3)
@@ -3069,16 +3892,23 @@ def main() -> None:
     h_left, h_mid, h_right = st.columns([4, 1, 1])
     with h_left:
         st.markdown(
-            f"""
-            <div style="display:flex; align-items:center; gap:12px; margin-bottom:6px;">
-                <span style="font-size:1.7rem; font-weight:800;">🔥 Tränings- & Hälsodashboard</span>
-                <span class="strava-badge">IPHONE · APPLE HÄLSA</span>
-            </div>
-            """,
+            "".join(
+                [
+                    '<div class="ios-header-bar">',
+                    '<div style="display:flex; align-items:center; gap:10px;">',
+                    '<div class="hk-avatar">HK</div>',
+                    '<div>',
+                    '<div style="font-size:1.35rem; font-weight:800; line-height:1.1; color:#ffffff;">Träningsapp</div>',
+                    '<div style="font-size:0.72rem; color:#9ca3af;">Apple Hälsa · iPhone Dashboard</div>',
+                    '</div>',
+                    '</div>',
+                    '</div>',
+                ]
+            ),
             unsafe_allow_html=True,
         )
     with h_mid:
-        if st.button("🔄 Uppdatera data", use_container_width=True):
+        if st.button("🔄 Uppdatera", use_container_width=True):
             clear_data_cache()
             st.rerun()
     with h_right:
@@ -3101,12 +3931,12 @@ def main() -> None:
 
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
-            "❤️ Översikt",
-            "🏃‍♂️ Löpning & Strava",
-            "💪 Styrketräning",
-            "🛌 Sömnanalys",
-            "👤 Du, Mål & AI-Coach",
-            "📈 Statistik",
+            "❤️\nÖversikt",
+            "🏃\nLöpning",
+            "💪\nStyrka",
+            "🛌\nSömn",
+            "👤\nDu & AI",
+            "📈\nStatistik",
         ]
     )
 
