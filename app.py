@@ -3,6 +3,8 @@
 import hmac
 import html
 import json
+import math
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -747,20 +749,408 @@ def render_overview_tab(
             )
             st.altair_chart(style_altair_dark(bar_time, height=250), use_container_width=True)
         else:
-            st.info("Ingen träningstid loggad ännu. Synka Strava eller logga ett styrkepass.")
+            st.info("Ingen träningstid loggad ännu. Importera ett löppass från iPhone eller logga ett styrkepass.")
 
 
 # =============================================================================
-# Flik 2: 🏃‍♂️ Löpning & Strava Premium
+# Flik 2: 🏃‍♂️ Löpning & iPhone GPX-import
 # =============================================================================
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Beräkna avstånd i meter mellan två GPS-koordinater."""
+    r = 6371000.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlam = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2.0) ** 2
+    return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def _xml_local_name(tag: str) -> str:
+    """Returnera XML-taggnamn utan namespace i gemener."""
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def parse_gpx_workout(
+    file_bytes: bytes,
+    filename: str,
+    user_weight_kg: float = 75.0,
+) -> Dict[str, Any]:
+    """Parsa en GPX-fil från iPhone/Apple Watch till ett komplett workouts-objekt."""
+    root = ET.fromstring(file_bytes)
+    default_name = filename.rsplit(".", 1)[0] if "." in filename else filename
+    track_name = default_name or "Löppass (iPhone)"
+
+    for elem in root.iter():
+        if _xml_local_name(elem.tag) == "trk":
+            for child in elem:
+                if _xml_local_name(child.tag) == "name" and child.text and child.text.strip():
+                    track_name = child.text.strip()
+                    break
+            break
+
+    points: List[Dict[str, Any]] = []
+    for elem in root.iter():
+        if _xml_local_name(elem.tag) != "trkpt":
+            continue
+        lat_raw = elem.attrib.get("lat")
+        lon_raw = elem.attrib.get("lon")
+        if lat_raw is None or lon_raw is None:
+            continue
+        try:
+            lat = float(lat_raw)
+            lon = float(lon_raw)
+        except ValueError:
+            continue
+
+        ele: Optional[float] = None
+        time_str: Optional[str] = None
+        hr: Optional[float] = None
+        watts: Optional[float] = None
+
+        for sub in elem.iter():
+            tag_name = _xml_local_name(sub.tag)
+            if sub.text is None or not sub.text.strip():
+                continue
+            txt = sub.text.strip()
+            if tag_name == "ele" and ele is None:
+                ele = safe_float(txt)
+            elif tag_name == "time" and time_str is None:
+                time_str = txt
+            elif tag_name in ("hr", "heartrate") and hr is None:
+                hr = safe_float(txt)
+            elif tag_name in ("power", "watts") and watts is None:
+                watts = safe_float(txt)
+
+        dt_val = pd.to_datetime(time_str, utc=True, errors="coerce") if time_str else pd.NaT
+        points.append(
+            {
+                "lat": lat,
+                "lon": lon,
+                "ele": ele,
+                "dt": None if pd.isna(dt_val) else dt_val.to_pydatetime(),
+                "hr": hr,
+                "watts": watts,
+            }
+        )
+
+    if len(points) < 2:
+        raise ValueError("GPX-filen innehåller för få GPS-punkter (minst 2 krävs).")
+
+    has_real_times = sum(1 for p in points if p["dt"] is not None) >= 2
+    base_now = datetime.now(timezone.utc)
+    if not has_real_times:
+        for i, pt in enumerate(points):
+            pt["dt"] = base_now + timedelta(seconds=i * 2)
+    else:
+        last_dt = next((p["dt"] for p in points if p["dt"] is not None), base_now)
+        for pt in points:
+            if pt["dt"] is None:
+                pt["dt"] = last_dt
+            else:
+                last_dt = pt["dt"]
+
+    start_dt: datetime = points[0]["dt"]
+    cum_dist = 0.0
+    cum_moving_s = 0.0
+    elev_gain = 0.0
+    last_ref_ele = points[0]["ele"]
+
+    cum_dists: List[float] = [0.0]
+    cum_elapsed: List[float] = [0.0]
+    hr_all: List[float] = []
+    watts_all: List[float] = []
+    if points[0]["hr"] is not None:
+        hr_all.append(points[0]["hr"])
+    if points[0]["watts"] is not None:
+        watts_all.append(points[0]["watts"])
+
+    splits_metric: List[Dict[str, Any]] = []
+    split_num = 1
+    split_start_dist = 0.0
+    split_start_elapsed = 0.0
+    split_start_moving = 0.0
+    split_start_ele = points[0]["ele"]
+    split_hrs: List[float] = []
+
+    for idx in range(1, len(points)):
+        prev_pt = points[idx - 1]
+        cur_pt = points[idx]
+        seg_dist = haversine_m(prev_pt["lat"], prev_pt["lon"], cur_pt["lat"], cur_pt["lon"])
+        dt_s = max(0.0, (cur_pt["dt"] - prev_pt["dt"]).total_seconds())
+
+        # Filtrera uppenbara GPS-hopp (> 15 m/s)
+        if dt_s > 0 and (seg_dist / dt_s) > 15.0:
+            seg_dist = 0.0
+
+        cum_dist += seg_dist
+        elapsed_now = max(0.0, (cur_pt["dt"] - start_dt).total_seconds())
+        if dt_s <= 60.0 and (dt_s == 0.0 or (seg_dist / max(dt_s, 0.1)) >= 0.4):
+            cum_moving_s += dt_s
+
+        if cur_pt["ele"] is not None:
+            if last_ref_ele is None:
+                last_ref_ele = cur_pt["ele"]
+            else:
+                diff_ele = cur_pt["ele"] - last_ref_ele
+                if diff_ele >= 1.5:
+                    elev_gain += diff_ele
+                    last_ref_ele = cur_pt["ele"]
+                elif diff_ele <= -1.5:
+                    last_ref_ele = cur_pt["ele"]
+
+        if cur_pt["hr"] is not None:
+            hr_all.append(cur_pt["hr"])
+            split_hrs.append(cur_pt["hr"])
+        if cur_pt["watts"] is not None:
+            watts_all.append(cur_pt["watts"])
+
+        cum_dists.append(cum_dist)
+        cum_elapsed.append(elapsed_now)
+
+        if cum_dist - split_start_dist >= 1000.0 or idx == len(points) - 1:
+            sp_dist = cum_dist - split_start_dist
+            sp_elapsed = max(1.0, elapsed_now - split_start_elapsed)
+            sp_moving = max(1.0, cum_moving_s - split_start_moving)
+            if sp_dist >= 50.0 or idx < len(points) - 1:
+                sp_ele_diff = (
+                    (cur_pt["ele"] - split_start_ele)
+                    if (cur_pt["ele"] is not None and split_start_ele is not None)
+                    else 0.0
+                )
+                sp_speed = sp_dist / sp_moving
+                grade_pct = (sp_ele_diff / sp_dist) * 100.0 if sp_dist > 0 else 0.0
+                gap_factor = max(0.7, min(1.8, 1.0 + 0.045 * grade_pct))
+                splits_metric.append(
+                    {
+                        "split": split_num,
+                        "distance": round(sp_dist, 1),
+                        "elapsed_time": int(round(sp_elapsed)),
+                        "moving_time": int(round(sp_moving)),
+                        "elevation_difference": round(sp_ele_diff, 1),
+                        "average_speed": round(sp_speed, 4),
+                        "average_grade_adjusted_speed": round(sp_speed * gap_factor, 4),
+                        "average_heartrate": round(sum(split_hrs) / len(split_hrs), 1) if split_hrs else None,
+                    }
+                )
+                split_num += 1
+                split_start_dist = cum_dist
+                split_start_elapsed = elapsed_now
+                split_start_moving = cum_moving_s
+                split_start_ele = cur_pt["ele"]
+                split_hrs = []
+
+    elapsed_total_s = int(round(max(1.0, cum_elapsed[-1])))
+    moving_total_s = int(round(max(1.0, cum_moving_s if cum_moving_s > 0 else elapsed_total_s)))
+    avg_speed = cum_dist / float(moving_total_s) if moving_total_s > 0 else 0.0
+
+    gap_weighted_num = sum(
+        sp["average_grade_adjusted_speed"] * sp["distance"]
+        for sp in splits_metric
+        if sp.get("average_grade_adjusted_speed") and sp.get("distance")
+    )
+    gap_weighted_den = sum(sp["distance"] for sp in splits_metric if sp.get("distance"))
+    gap_speed = (gap_weighted_num / gap_weighted_den) if gap_weighted_den > 0 else avg_speed
+
+    # Best efforts via glidande fönster för Statistik-fliken (PR)
+    best_efforts: List[Dict[str, Any]] = []
+    if has_real_times and cum_dist >= 400.0:
+        targets = [
+            ("400m", 400.0),
+            ("1k", 1000.0),
+            ("5k", 5000.0),
+            ("10k", 10000.0),
+            ("15k", 15000.0),
+            ("20k", 20000.0),
+            ("Half-Marathon", 21097.5),
+        ]
+        for label, target_m in targets:
+            if cum_dist < target_m:
+                continue
+            left = 0
+            best_sec: Optional[float] = None
+            for right in range(len(cum_dists)):
+                while left < right and (cum_dists[right] - cum_dists[left + 1]) >= target_m:
+                    left += 1
+                span_dist = cum_dists[right] - cum_dists[left]
+                if span_dist >= target_m:
+                    span_time = cum_elapsed[right] - cum_elapsed[left]
+                    scaled_time = span_time * (target_m / span_dist)
+                    if scaled_time > 0 and (best_sec is None or scaled_time < best_sec):
+                        best_sec = scaled_time
+            if best_sec is not None:
+                best_efforts.append(
+                    {
+                        "name": label,
+                        "distance": target_m,
+                        "elapsed_time": int(round(best_sec)),
+                        "moving_time": int(round(best_sec)),
+                        "pr_rank": None,
+                    }
+                )
+
+    # Nedsamplade koordinater för karta (<= 600 punkter)
+    total_pts = len(points)
+    map_step = max(1, total_pts // 600)
+    map_coords = [(points[i]["lat"], points[i]["lon"]) for i in range(0, total_pts, map_step)]
+    if map_coords[-1] != (points[-1]["lat"], points[-1]["lon"]):
+        map_coords.append((points[-1]["lat"], points[-1]["lon"]))
+    encoded_poly = polyline.encode(map_coords)
+
+    # Nedsamplade grafer (<= 120 punkter)
+    max_stream_pts = 120
+    if total_pts <= max_stream_pts:
+        s_indices = list(range(total_pts))
+    else:
+        step_f = (total_pts - 1) / float(max_stream_pts - 1)
+        s_indices = [int(round(i * step_f)) for i in range(max_stream_pts)]
+        s_indices[-1] = total_pts - 1
+
+    streams: Dict[str, List[Any]] = {
+        "distance_km": [round(cum_dists[i] / 1000.0, 3) for i in s_indices]
+    }
+    if hr_all:
+        streams["heartrate"] = [
+            int(round(points[i]["hr"])) if points[i]["hr"] is not None else None for i in s_indices
+        ]
+    if any(p["ele"] is not None for p in points):
+        streams["altitude"] = [
+            round(points[i]["ele"], 1) if points[i]["ele"] is not None else None for i in s_indices
+        ]
+    if watts_all:
+        streams["watts"] = [
+            round(points[i]["watts"], 1) if points[i]["watts"] is not None else None for i in s_indices
+        ]
+
+    avg_hr = round(sum(hr_all) / len(hr_all), 1) if hr_all else None
+    max_hr = round(max(hr_all), 1) if hr_all else None
+    avg_watts = round(sum(watts_all) / len(watts_all), 1) if watts_all else None
+    calories = round(1.036 * user_weight_kg * (cum_dist / 1000.0))
+    intensity = 1.4 if (avg_hr is not None and avg_hr >= 155) else 1.0
+    suffer_score = int(round((moving_total_s / 60.0) * intensity))
+
+    return {
+        "strava_id": int(start_dt.timestamp()),
+        "name": track_name,
+        "sport_type": "Run",
+        "start_date": start_dt.isoformat(),
+        "distance_m": round(cum_dist, 1),
+        "moving_time_s": moving_total_s,
+        "elapsed_time_s": elapsed_total_s,
+        "total_elevation_gain": round(elev_gain, 1),
+        "average_speed": round(avg_speed, 4),
+        "max_speed": None,
+        "gap_speed": round(gap_speed, 4),
+        "calories": calories,
+        "average_heartrate": avg_hr,
+        "max_heartrate": max_hr,
+        "average_watts": avg_watts,
+        "weighted_average_watts": avg_watts,
+        "suffer_score": suffer_score,
+        "pr_count": 0,
+        "achievement_count": len(best_efforts),
+        "summary_polyline": encoded_poly,
+        "start_latlng": [points[0]["lat"], points[0]["lon"]],
+        "splits_metric": splits_metric,
+        "best_efforts": best_efforts,
+        "segment_efforts": [],
+        "streams": streams,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def render_iphone_workout_importer(expanded: bool = False) -> None:
+    """Rendera import av GPX-filer från iPhone/Apple Watch samt manuell loggning."""
+    supabase = init_supabase()
+    with st.expander("📲 Importera löppass från iPhone (GPX / Manuellt)", expanded=expanded):
+        imp_col, man_col = st.columns([1.15, 1])
+
+        with imp_col:
+            st.markdown("**Ladda upp `.gpx`-filer från iPhone / Apple Watch**")
+            st.caption(
+                "Exportera passet som GPX från t.ex. Apple Hälsa, WorkOutDoors eller HealthFit "
+                "och släpp filen här för att få GPS-karta, deltider, puls, höjd och PR."
+            )
+            uploaded_files = st.file_uploader(
+                "Välj en eller flera .gpx-filer",
+                type=["gpx"],
+                accept_multiple_files=True,
+                key="gpx_uploader",
+            )
+            if st.button("Importera GPX-pass till Supabase", type="primary", disabled=not uploaded_files):
+                if supabase is None:
+                    st.error("Supabase är inte konfigurerat.")
+                else:
+                    imported = 0
+                    for gpx_file in uploaded_files:
+                        try:
+                            record = parse_gpx_workout(gpx_file.getvalue(), gpx_file.name)
+                            supabase.table("workouts").upsert(record, on_conflict="strava_id").execute()
+                            imported += 1
+                        except Exception as exc:
+                            st.error(f"Kunde inte läsa {gpx_file.name}: {exc}")
+                    if imported > 0:
+                        clear_data_cache()
+                        st.success(f"Importerade {imported} löppass till Supabase!")
+                        st.rerun()
+
+        with man_col:
+            st.markdown("**Snabblogga löppass manuellt**")
+            with st.form("manual_run_form", clear_on_submit=True):
+                m1, m2 = st.columns(2)
+                with m1:
+                    r_date = st.date_input("Datum", value=date.today(), key="manual_run_date")
+                    r_name = st.text_input("Passnamn", value="Löppass")
+                    r_dist_km = st.number_input("Distans (km)", min_value=0.1, max_value=250.0, value=5.0, step=0.1)
+                    r_elev = st.number_input("Höjdökning (m)", min_value=0.0, max_value=5000.0, value=45.0, step=5.0)
+                with m2:
+                    r_time_min = st.number_input("Tid (minuter)", min_value=1.0, max_value=600.0, value=28.0, step=0.5)
+                    r_avg_hr = st.number_input("Snittpuls (bpm)", min_value=0, max_value=230, value=155, step=1)
+                    r_max_hr = st.number_input("Maxpuls (bpm)", min_value=0, max_value=240, value=175, step=1)
+                    r_cal = st.number_input("Kalorier (kcal)", min_value=0, max_value=10000, value=380, step=10)
+
+                if st.form_submit_button("Spara manuellt löppass", type="primary"):
+                    if supabase is None:
+                        st.error("Supabase är inte konfigurerat.")
+                    else:
+                        start_dt = datetime.combine(r_date, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=8)
+                        moving_s = int(round(r_time_min * 60.0))
+                        dist_m = float(r_dist_km) * 1000.0
+                        avg_spd = dist_m / float(moving_s) if moving_s > 0 else 0.0
+                        payload = {
+                            "strava_id": int(start_dt.timestamp()),
+                            "name": r_name.strip() or "Löppass",
+                            "sport_type": "Run",
+                            "start_date": start_dt.isoformat(),
+                            "distance_m": round(dist_m, 1),
+                            "moving_time_s": moving_s,
+                            "elapsed_time_s": moving_s,
+                            "total_elevation_gain": float(r_elev),
+                            "average_speed": round(avg_spd, 4),
+                            "gap_speed": round(avg_spd, 4),
+                            "calories": float(r_cal) if r_cal > 0 else None,
+                            "average_heartrate": float(r_avg_hr) if r_avg_hr > 0 else None,
+                            "max_heartrate": float(r_max_hr) if r_max_hr > 0 else None,
+                            "updated_at": datetime.now(timezone.utc).isoformat(),
+                        }
+                        try:
+                            supabase.table("workouts").upsert(payload, on_conflict="strava_id").execute()
+                            clear_data_cache()
+                            st.success("Löppass sparat!")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Kunde inte spara löppass: {exc}")
+
+
 def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> None:
-    """Rendera Flik 2: Löpning & Strava Premium."""
+    """Rendera Flik 2: Löpning, GPS-karta & iPhone-import."""
     render_category_goals(goals_df, "Löpning")
+    render_iphone_workout_importer(expanded=workouts_df.empty)
 
     if workouts_df.empty:
         st.info(
-            "Inga löppass finns i Supabase ännu. När du har kört `sync_strava.py` via GitHub Actions "
-            "dyker alla dina pass, GPS-rutter, deltider och effektgrafer upp här."
+            "Inga löppass finns i Supabase ännu. Ladda upp en `.gpx`-fil från din iPhone/Apple Watch "
+            "ovan eller synka via Apple Genvägar (se README)."
         )
         return
 
@@ -1714,10 +2104,151 @@ def extract_best_efforts_pr(workouts_df: pd.DataFrame) -> Dict[str, Dict[str, An
     return prs
 
 
-def render_statistics_tab(workouts_df: pd.DataFrame) -> None:
-    """Rendera Flik 6: Strava-profilstatistik (PR, Snitt/vecka, I år & Någonsin)."""
+def render_yearly_heatmap(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) -> None:
+    """Rendera årsvis tränings-heatmap (inspirerad av Lapbook / Strava) för innevarande år."""
+    current_year = date.today().year
+    st.markdown(f'<div class="section-title">🗓️ Års-heatmap ({current_year})</div>', unsafe_allow_html=True)
+
+    daily_info: Dict[date, Dict[str, Any]] = {}
+    if not workouts_df.empty and "start_date" in workouts_df.columns:
+        w_tmp = workouts_df.copy()
+        w_tmp["dt"] = pd.to_datetime(w_tmp["start_date"], utc=True, errors="coerce")
+        w_tmp = w_tmp.dropna(subset=["dt"])
+        for _, row in w_tmp.iterrows():
+            d_val = row["dt"].date()
+            if d_val.year != current_year:
+                continue
+            km = (safe_float(row.get("distance_m"), 0.0) or 0.0) / 1000.0
+            entry = daily_info.setdefault(d_val, {"runs": 0, "km": 0.0, "strength": 0})
+            entry["runs"] += 1
+            entry["km"] += km
+
+    if not strength_df.empty and "workout_date" in strength_df.columns:
+        s_tmp = strength_df.copy()
+        s_tmp["dt"] = pd.to_datetime(s_tmp["workout_date"], errors="coerce")
+        s_tmp = s_tmp.dropna(subset=["dt"])
+        if not s_tmp.empty:
+            unique_s = s_tmp.assign(
+                d=s_tmp["dt"].dt.date,
+                sn=s_tmp.get("session_name", "Pass").fillna("Pass"),
+            )[["d", "sn"]].drop_duplicates()
+            for _, row in unique_s.iterrows():
+                d_val = row["d"]
+                if d_val.year != current_year:
+                    continue
+                entry = daily_info.setdefault(d_val, {"runs": 0, "km": 0.0, "strength": 0})
+                entry["strength"] += 1
+
+    jan1 = date(current_year, 1, 1)
+    dec31 = date(current_year, 12, 31)
+    first_monday = jan1 - timedelta(days=jan1.weekday())
+    weekday_labels = ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"]
+
+    cal_rows: List[Dict[str, Any]] = []
+    cur = jan1
+    while cur <= dec31:
+        info = daily_info.get(cur)
+        if info:
+            score = min(4, info["runs"] + info["strength"] + (1 if info["km"] >= 10.0 else 0))
+            parts: List[str] = []
+            if info["runs"] > 0:
+                parts.append(f"{info['runs']} löppass ({info['km']:.1f} km)")
+            if info["strength"] > 0:
+                parts.append(f"{info['strength']} styrkepass")
+            summary_txt = " + ".join(parts)
+        else:
+            score = 0
+            summary_txt = "Vilodag"
+
+        week_idx = (cur - first_monday).days // 7
+        cal_rows.append(
+            {
+                "Vecka": week_idx,
+                "Veckodag": weekday_labels[cur.weekday()],
+                "Datum": cur.isoformat(),
+                "Aktivitet": summary_txt,
+                "Niva": score,
+            }
+        )
+        cur += timedelta(days=1)
+
+    cal_df = pd.DataFrame(cal_rows)
+    heatmap = (
+        alt.Chart(cal_df)
+        .mark_rect(cornerRadius=3, stroke="#0e1117", strokeWidth=2)
+        .encode(
+            x=alt.X("Vecka:O", title="Vecka på året", axis=alt.Axis(labels=False, ticks=False)),
+            y=alt.Y("Veckodag:O", sort=weekday_labels, title=""),
+            color=alt.Color(
+                "Niva:Q",
+                scale=alt.Scale(
+                    domain=[0, 1, 2, 4],
+                    range=["#1c1c1e", "#6b2608", "#c43c02", STRAVA_ORANGE],
+                ),
+                legend=None,
+            ),
+            tooltip=["Datum", "Aktivitet"],
+        )
+    )
+    st.altair_chart(style_altair_dark(heatmap, height=195), use_container_width=True)
+
+
+def render_csv_export(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) -> None:
+    """Rendera CSV-exportknappar för full äganderätt av träningsdatan."""
+    st.markdown('<div class="section-title">📥 Exportera träningsdata (CSV)</div>', unsafe_allow_html=True)
+    c_run, c_str = st.columns(2)
+
+    with c_run:
+        if not workouts_df.empty:
+            export_w = pd.DataFrame(
+                {
+                    "datum": pd.to_datetime(workouts_df.get("start_date"), utc=True, errors="coerce").dt.strftime("%Y-%m-%d %H:%M"),
+                    "passnamn": workouts_df.get("name"),
+                    "typ": workouts_df.get("sport_type"),
+                    "distans_km": (pd.to_numeric(workouts_df.get("distance_m"), errors="coerce").fillna(0.0) / 1000.0).round(2),
+                    "tid_i_rorelse_s": workouts_df.get("moving_time_s"),
+                    "hojdokning_m": workouts_df.get("total_elevation_gain"),
+                    "snittpuls": workouts_df.get("average_heartrate"),
+                    "maxpuls": workouts_df.get("max_heartrate"),
+                    "kalorier": workouts_df.get("calories"),
+                    "snitteffekt_w": workouts_df.get("average_watts"),
+                }
+            )
+            st.download_button(
+                "⬇️ Ladda ner löppass (.csv)",
+                data=export_w.to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"loppass_{date.today().isoformat()}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+        else:
+            st.caption("Inga löppass att exportera ännu.")
+
+    with c_str:
+        if not strength_df.empty:
+            export_s_cols = [
+                c
+                for c in ("workout_date", "session_name", "muscle_groups", "exercise", "sets", "reps", "weight_kg", "notes")
+                if c in strength_df.columns
+            ]
+            st.download_button(
+                "⬇️ Ladda ner styrkepass (.csv)",
+                data=strength_df[export_s_cols].to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"styrkepass_{date.today().isoformat()}.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+        else:
+            st.caption("Inga styrkepass att exportera ännu.")
+
+
+def render_statistics_tab(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) -> None:
+    """Rendera Flik 6: Strava-profilstatistik (PR, Snitt/vecka, I år & Någonsin, Heatmap & CSV)."""
+    render_yearly_heatmap(workouts_df, strength_df)
+    render_csv_export(workouts_df, strength_df)
+
     if workouts_df.empty:
-        st.info("Ingen Strava-statistik tillgänglig ännu. Synka dina löppass först.")
+        st.info("Ingen löpstatistik tillgänglig ännu. Importera ett löppass från iPhone i Löpningsfliken först.")
         return
 
     df = workouts_df.copy()
@@ -1817,7 +2348,7 @@ def main() -> None:
             f"""
             <div style="display:flex; align-items:center; gap:12px; margin-bottom:6px;">
                 <span style="font-size:1.7rem; font-weight:800;">🔥 Tränings- & Hälsodashboard</span>
-                <span class="strava-badge">STRAVA + APPLE HÄLSA</span>
+                <span class="strava-badge">IPHONE · APPLE HÄLSA</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1868,7 +2399,7 @@ def main() -> None:
             workouts_df, strength_df, sleep_df, recovery_df, body_df, goals_df
         )
     with tab6:
-        render_statistics_tab(workouts_df)
+        render_statistics_tab(workouts_df, strength_df)
 
 
 if __name__ == "__main__":
