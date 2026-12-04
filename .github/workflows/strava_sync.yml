@@ -1,0 +1,40 @@
+name: Sync Strava to Supabase
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    inputs:
+      full_backfill:
+        description: 'Hämta all historisk löpdata från Strava (annars senaste 30 dagarna)'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checka ut repository
+        uses: actions/checkout@v4
+
+      - name: Konfigurera Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Installera beroenden
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests supabase
+
+      - name: Synka Strava-pass till Supabase
+        env:
+          STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
+          STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
+          STRAVA_REFRESH_TOKEN: ${{ secrets.STRAVA_REFRESH_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          FULL_BACKFILL: ${{ github.event.inputs.full_backfill || 'false' }}
+        run: python sync_strava.py
