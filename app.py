@@ -6,6 +6,7 @@ import html
 import io
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
@@ -1336,13 +1337,135 @@ def render_health_sparkline_cards(recovery_df: pd.DataFrame, sleep_df: pd.DataFr
         st.markdown("".join(cards), unsafe_allow_html=True)
 
 
+WORKOUT_UPSERT_KEYS: Tuple[str, ...] = (
+    "strava_id",
+    "name",
+    "sport_type",
+    "start_date",
+    "distance_m",
+    "moving_time_s",
+    "elapsed_time_s",
+    "total_elevation_gain",
+    "average_speed",
+    "max_speed",
+    "gap_speed",
+    "calories",
+    "average_heartrate",
+    "max_heartrate",
+    "average_watts",
+    "weighted_average_watts",
+    "suffer_score",
+    "pr_count",
+    "achievement_count",
+    "summary_polyline",
+    "start_latlng",
+    "splits_metric",
+    "best_efforts",
+    "segment_efforts",
+    "streams",
+    "updated_at",
+)
+
+
+def _normalize_workout_row(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Säkerställ identiska JSON-nycklar för alla workout-rader inför Supabase-upsert."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    norm: Dict[str, Any] = {}
+    for key in WORKOUT_UPSERT_KEYS:
+        if key in rec and rec[key] is not None:
+            norm[key] = rec[key]
+        elif key in ("splits_metric", "best_efforts", "segment_efforts"):
+            norm[key] = rec.get(key) if isinstance(rec.get(key), list) else []
+        elif key == "streams":
+            norm[key] = rec.get(key) if isinstance(rec.get(key), dict) else {}
+        elif key in ("pr_count", "achievement_count"):
+            norm[key] = 0
+        elif key == "updated_at":
+            norm[key] = now_iso
+        else:
+            norm[key] = None
+    return norm
+
+
+def _deduplicate_workouts_by_id(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Normalisera och ta bort dubbla strava_id innan batch-upsert mot PostgREST."""
+    best_by_id: Dict[int, Dict[str, Any]] = {}
+    for raw in rows:
+        norm = _normalize_workout_row(raw)
+        sid = safe_int(norm.get("strava_id"))
+        if sid is None or sid <= 0:
+            continue
+        norm["strava_id"] = sid
+        existing = best_by_id.get(sid)
+        if existing is None:
+            best_by_id[sid] = norm
+            continue
+        cur_score = (
+            1 if norm.get("summary_polyline") else 0,
+            safe_float(norm.get("distance_m"), 0.0) or 0.0,
+            safe_int(norm.get("moving_time_s"), 0) or 0,
+        )
+        prev_score = (
+            1 if existing.get("summary_polyline") else 0,
+            safe_float(existing.get("distance_m"), 0.0) or 0.0,
+            safe_int(existing.get("moving_time_s"), 0) or 0,
+        )
+        if cur_score > prev_score:
+            best_by_id[sid] = norm
+    return list(best_by_id.values())
+
+
+def _parse_apple_timestamp(raw: str) -> Optional[datetime]:
+    """Parsa Apple Hälsa-tidsstämpel (t.ex. '2026-10-14 17:32:10 +0200') till UTC datetime."""
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S%z", "%Y-%m-%d %H:%M:%S"):
+        try:
+            dt = datetime.strptime(s[:25] if "%z" in fmt else s[:19], fmt)
+            return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def _map_activity_sport(raw_type: str) -> Tuple[str, str, str]:
+    """Översätt Apple Hälsa / Health Auto Export-aktivitet till (visningsnamn, sport_type, kategori)."""
+    cleaned = str(raw_type or "").replace("HKWorkoutActivityType", "").strip()
+    low = cleaned.lower()
+    if any(k in low for k in ("strength", "styrke", "weightlifting", "coretraining")):
+        return "Styrketräning (Apple Hälsa)", "Strength", "strength"
+    if any(k in low for k in ("cycl", "cykl", "bike", "biking", "spinning")):
+        return "Cykling (Apple Watch)", "Ride", "cardio"
+    if any(k in low for k in ("run", "löp", "kör", "jog")):
+        return "Utomhuslöpning (Apple Watch)", "Run", "cardio"
+    nice_map = {
+        "Walking": "Promenad (Apple Watch)",
+        "Hiking": "Vandring (Apple Watch)",
+        "Badminton": "Badminton (Apple Watch)",
+        "Tennis": "Tennis (Apple Watch)",
+        "Padel": "Padel (Apple Watch)",
+        "Swimming": "Simning (Apple Watch)",
+        "Rowing": "Rodd (Apple Watch)",
+        "StairClimbing": "Trappmaskin (Apple Watch)",
+        "HighIntensityIntervalTraining": "HIIT (Apple Watch)",
+        "MixedCardio": "Kondition (Apple Watch)",
+    }
+    label = nice_map.get(cleaned, f"{cleaned or 'Träningspass'} (Apple Watch)")
+    return label, "Run", "cardio"
+
+
 def _upsert_batched(supabase: Client, table: str, rows: List[Dict[str, Any]], on_conflict: str, chunk: int = 40) -> None:
     """Upserta listor i säkra batchar till Supabase."""
     for i in range(0, len(rows), chunk):
         supabase.table(table).upsert(rows[i : i + chunk], on_conflict=on_conflict).execute()
 
 
-def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str, int]:
+def import_apple_health_zip(zip_source: Any, days_back: int = 365) -> Dict[str, int]:
     """Streama Apple Hälsa export.zip och synka all historik till Supabase utan dubbletter."""
     supabase = init_supabase()
     if supabase is None:
@@ -1359,10 +1482,17 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
     sleep_by_day: Dict[str, Dict[str, float]] = defaultdict(lambda: {"deep": 0.0, "rem": 0.0, "core": 0.0, "other": 0.0, "awake": 0.0})
     weight_by_day: Dict[str, float] = {}
     height_by_day: Dict[str, float] = {}
-    workouts_parsed: List[Dict[str, Any]] = []
+    workout_candidates: List[Dict[str, Any]] = []
+    route_gpx_entries: List[Tuple[datetime, str]] = []
     strength_parsed: List[Dict[str, Any]] = []
 
-    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+    if isinstance(zip_source, (bytes, bytearray)):
+        zip_stream: Any = io.BytesIO(zip_source)
+    else:
+        zip_source.seek(0)
+        zip_stream = zip_source
+
+    with zipfile.ZipFile(zip_stream) as zf:
         names = zf.namelist()
         export_xml_name = next((n for n in names if n.lower().endswith("export.xml")), None)
         if not export_xml_name:
@@ -1375,10 +1505,20 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
                 gpx_index[n.rsplit("/", 1)[-1].lower()] = n
 
         with zf.open(export_xml_name) as xml_stream:
-            context = ET.iterparse(xml_stream, events=("end",))
-            for _, elem in context:
+            root = None
+            depth = 0
+            context = ET.iterparse(xml_stream, events=("start", "end"))
+            for event, elem in context:
+                if event == "start":
+                    if root is None:
+                        root = elem
+                    depth += 1
+                    continue
+
+                depth -= 1
                 tag = elem.tag.rsplit("}", 1)[-1]
-                if tag == "Record":
+
+                if depth == 1 and tag == "Record":
                     rec_type = elem.attrib.get("type", "")
                     start_raw = elem.attrib.get("startDate", "")
                     end_raw = elem.attrib.get("endDate", "")
@@ -1435,18 +1575,52 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
                                 except ValueError:
                                     pass
                     elem.clear()
+                    if root is not None:
+                        root.clear()
 
-                elif tag == "Workout":
+                elif depth == 1 and tag == "WorkoutRoute":
+                    route_start_raw = elem.attrib.get("startDate", "")
+                    route_dt = _parse_apple_timestamp(route_start_raw)
+                    for sub in elem.iter():
+                        if sub.tag.rsplit("}", 1)[-1] == "FileReference":
+                            ref_p = (sub.attrib.get("path") or "").lstrip("/").lower()
+                            matched = gpx_index.get(ref_p) or gpx_index.get(ref_p.rsplit("/", 1)[-1])
+                            if matched and route_dt is not None:
+                                route_gpx_entries.append((route_dt, matched))
+                            break
+                    elem.clear()
+                    if root is not None:
+                        root.clear()
+
+                elif depth == 1 and tag == "Workout":
                     start_raw = elem.attrib.get("startDate", "")
+                    end_raw = elem.attrib.get("endDate", "")
                     d_str = start_raw[:10]
                     if len(d_str) == 10 and d_str >= cutoff_str and len(start_raw) >= 19:
                         act_type = elem.attrib.get("workoutActivityType", "HKWorkoutActivityTypeRunning")
+                        start_dt = _parse_apple_timestamp(start_raw) or datetime.now(timezone.utc)
+                        end_dt = _parse_apple_timestamp(end_raw)
+
                         dur_val = safe_float(elem.attrib.get("duration"), 0.0) or 0.0
                         dur_unit = elem.attrib.get("durationUnit", "min").lower()
-                        dur_min = dur_val / 60.0 if dur_unit == "s" else dur_val
+                        if dur_unit in ("s", "sec", "seconds"):
+                            dur_min = dur_val / 60.0
+                        elif dur_unit in ("h", "hr", "hrs", "hour", "hours"):
+                            dur_min = dur_val * 60.0
+                        else:
+                            dur_min = dur_val
+                        if dur_min <= 0 and end_dt is not None:
+                            dur_min = max(0.5, (end_dt - start_dt).total_seconds() / 60.0)
+
                         dist_val = safe_float(elem.attrib.get("totalDistance"), 0.0) or 0.0
                         dist_unit = elem.attrib.get("totalDistanceUnit", "km").lower()
-                        dist_m = dist_val if dist_unit == "m" else dist_val * 1000.0
+                        if dist_unit == "m":
+                            dist_m = dist_val
+                        elif dist_unit == "mi":
+                            dist_m = dist_val * 1609.344
+                        else:
+                            dist_m = dist_val * 1000.0
+
                         cal_val = safe_float(elem.attrib.get("totalEnergyBurned"), 0.0) or 0.0
                         cal_unit = elem.attrib.get("totalEnergyBurnedUnit", "kcal").lower()
                         if cal_unit == "kj":
@@ -1454,6 +1628,7 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
 
                         avg_hr = None
                         max_hr = None
+                        elev_gain_m = 0.0
                         gpx_path = None
                         for sub in elem.iter():
                             st_tag = sub.tag.rsplit("}", 1)[-1]
@@ -1465,24 +1640,30 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
                                 elif "Distance" in st_t and dist_m <= 0:
                                     s_d = safe_float(sub.attrib.get("sum"), 0.0) or 0.0
                                     s_u = sub.attrib.get("unit", "km").lower()
-                                    dist_m = s_d if s_u == "m" else s_d * 1000.0
+                                    if s_u == "m":
+                                        dist_m = s_d
+                                    elif s_u == "mi":
+                                        dist_m = s_d * 1609.344
+                                    else:
+                                        dist_m = s_d * 1000.0
                                 elif "ActiveEnergyBurned" in st_t and cal_val <= 0:
                                     s_c = safe_float(sub.attrib.get("sum"), 0.0) or 0.0
                                     s_cu = sub.attrib.get("unit", "kcal").lower()
-                                    cal_val = s_c / 4.184 if s_cu == "kj" else s_c
+                                    cal_val = (s_c / 4.184) if s_cu == "kj" else s_c
+                            elif st_tag == "MetadataEntry":
+                                m_key = sub.attrib.get("key", "")
+                                if m_key == "HKElevationAscended":
+                                    m_val_raw = sub.attrib.get("value", "")
+                                    num_match = re.search(r"([0-9]+(?:[.,][0-9]+)?)", m_val_raw)
+                                    if num_match:
+                                        parsed_el = safe_float(num_match.group(1).replace(",", "."), 0.0) or 0.0
+                                        elev_gain_m = (parsed_el / 100.0) if "cm" in m_val_raw.lower() else parsed_el
                             elif st_tag == "FileReference":
                                 ref_p = (sub.attrib.get("path") or "").lstrip("/").lower()
-                                if ref_p in gpx_index:
-                                    gpx_path = gpx_index[ref_p]
-                                elif ref_p.rsplit("/", 1)[-1] in gpx_index:
-                                    gpx_path = gpx_index[ref_p.rsplit("/", 1)[-1]]
+                                gpx_path = gpx_index.get(ref_p) or gpx_index.get(ref_p.rsplit("/", 1)[-1]) or gpx_path
 
-                        try:
-                            start_dt = datetime.strptime(start_raw[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-                        except ValueError:
-                            start_dt = datetime.now(timezone.utc)
-
-                        if "Strength" in act_type:
+                        nice_name, sport_t, category = _map_activity_sport(act_type)
+                        if category == "strength":
                             hr_txt = f"{int(round(avg_hr))} bpm" if avg_hr else "–"
                             strength_parsed.append(
                                 {
@@ -1497,59 +1678,88 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
                                 }
                             )
                         else:
-                            nice_map = {
-                                "Running": "Utomhuslöpning (Apple Watch)",
-                                "Cycling": "Cykling (Apple Watch)",
-                                "Walking": "Promenad (Apple Watch)",
-                                "Badminton": "Badminton (Apple Watch)",
-                                "StairClimbing": "Trappmaskin (Apple Watch)",
-                            }
-                            short_t = act_type.replace("HKWorkoutActivityType", "")
-                            nice_name = nice_map.get(short_t, f"{short_t} (Apple Watch)")
-                            sport_t = "Ride" if "Cycl" in short_t else "Run"
-
-                            if gpx_path:
-                                try:
-                                    gpx_rec = parse_gpx_workout(zf.read(gpx_path), nice_name)
-                                    gpx_rec["name"] = nice_name
-                                    gpx_rec["sport_type"] = sport_t
-                                    gpx_rec["strava_id"] = int(start_dt.timestamp())
-                                    gpx_rec["start_date"] = start_dt.isoformat()
-                                    if avg_hr and not gpx_rec.get("average_heartrate"):
-                                        gpx_rec["average_heartrate"] = round(avg_hr, 1)
-                                    if max_hr and not gpx_rec.get("max_heartrate"):
-                                        gpx_rec["max_heartrate"] = round(max_hr, 1)
-                                    if cal_val > 0:
-                                        gpx_rec["calories"] = round(cal_val)
-                                    workouts_parsed.append(gpx_rec)
-                                    elem.clear()
-                                    continue
-                                except Exception:
-                                    pass
-
-                            moving_s = max(1, int(round(dur_min * 60.0)))
-                            avg_spd = round(dist_m / float(moving_s), 4) if dist_m > 0 else None
-                            workouts_parsed.append(
+                            workout_candidates.append(
                                 {
-                                    "strava_id": int(start_dt.timestamp()),
-                                    "name": nice_name,
-                                    "sport_type": sport_t,
-                                    "start_date": start_dt.isoformat(),
-                                    "distance_m": round(dist_m, 1),
-                                    "moving_time_s": moving_s,
-                                    "elapsed_time_s": moving_s,
-                                    "total_elevation_gain": 0.0,
-                                    "average_speed": avg_spd,
-                                    "gap_speed": avg_spd,
-                                    "calories": round(cal_val) if cal_val > 0 else None,
-                                    "average_heartrate": round(avg_hr, 1) if avg_hr else None,
-                                    "max_heartrate": round(max_hr, 1) if max_hr else None,
-                                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                                    "start_dt": start_dt,
+                                    "gpx_path": gpx_path,
+                                    "nice_name": nice_name,
+                                    "sport_t": sport_t,
+                                    "dur_min": dur_min,
+                                    "dist_m": dist_m,
+                                    "cal_val": cal_val,
+                                    "avg_hr": avg_hr,
+                                    "max_hr": max_hr,
+                                    "elev_gain_m": elev_gain_m,
                                 }
                             )
                     elem.clear()
+                    if root is not None:
+                        root.clear()
 
-    # Bygg och spara recovery-rader (undvik dubbelräkning genom att välja Apple Watch eller maxkälla per dag)
+                elif depth == 1:
+                    elem.clear()
+                    if root is not None:
+                        root.clear()
+
+        workouts_parsed: List[Dict[str, Any]] = []
+        for cand in workout_candidates:
+            start_dt = cand["start_dt"]
+            gpx_path = cand["gpx_path"]
+            if not gpx_path and route_gpx_entries:
+                best_diff = 181.0
+                for route_dt, r_path in route_gpx_entries:
+                    diff_s = abs((route_dt - start_dt).total_seconds())
+                    if diff_s < best_diff:
+                        best_diff = diff_s
+                        gpx_path = r_path
+
+            nice_name = cand["nice_name"]
+            sport_t = cand["sport_t"]
+            cal_val = cand["cal_val"]
+            avg_hr = cand["avg_hr"]
+            max_hr = cand["max_hr"]
+            elev_gain_m = cand["elev_gain_m"]
+
+            if gpx_path:
+                try:
+                    gpx_rec = parse_gpx_workout(zf.read(gpx_path), nice_name)
+                    gpx_rec["name"] = nice_name
+                    gpx_rec["sport_type"] = sport_t
+                    gpx_rec["strava_id"] = int(start_dt.timestamp())
+                    gpx_rec["start_date"] = start_dt.isoformat()
+                    if avg_hr and not gpx_rec.get("average_heartrate"):
+                        gpx_rec["average_heartrate"] = round(avg_hr, 1)
+                    if max_hr and not gpx_rec.get("max_heartrate"):
+                        gpx_rec["max_heartrate"] = round(max_hr, 1)
+                    if cal_val > 0:
+                        gpx_rec["calories"] = round(cal_val)
+                    workouts_parsed.append(gpx_rec)
+                    continue
+                except Exception:
+                    pass
+
+            moving_s = max(1, int(round(cand["dur_min"] * 60.0)))
+            dist_m = cand["dist_m"]
+            avg_spd = round(dist_m / float(moving_s), 4) if dist_m > 0 else None
+            workouts_parsed.append(
+                {
+                    "strava_id": int(start_dt.timestamp()),
+                    "name": nice_name,
+                    "sport_type": sport_t,
+                    "start_date": start_dt.isoformat(),
+                    "distance_m": round(dist_m, 1),
+                    "moving_time_s": moving_s,
+                    "elapsed_time_s": moving_s,
+                    "total_elevation_gain": round(elev_gain_m, 1),
+                    "average_speed": avg_spd,
+                    "gap_speed": avg_spd,
+                    "calories": round(cal_val) if cal_val > 0 else None,
+                    "average_heartrate": round(avg_hr, 1) if avg_hr else None,
+                    "max_heartrate": round(max_hr, 1) if max_hr else None,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+
     all_rec_dates = set(steps_by_day_src.keys()) | set(cal_by_day_src.keys()) | set(hrv_by_day.keys()) | set(rhr_by_day.keys())
     rec_rows: List[Dict[str, Any]] = []
     for d_str in sorted(all_rec_dates):
@@ -1581,7 +1791,6 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
     if rec_rows:
         _upsert_batched(supabase, "recovery", rec_rows, on_conflict="log_date")
 
-    # Bygg och spara sömnrader
     sleep_rows: List[Dict[str, Any]] = []
     for d_str, stg in sorted(sleep_by_day.items()):
         tot = stg["deep"] + stg["rem"] + stg["core"] + stg["other"]
@@ -1608,7 +1817,6 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
     if sleep_rows:
         _upsert_batched(supabase, "sleep", sleep_rows, on_conflict="sleep_date")
 
-    # Kroppsdata
     body_rows: List[Dict[str, Any]] = []
     for d_str in sorted(set(weight_by_day.keys()) | set(height_by_day.keys())):
         body_rows.append(
@@ -1621,56 +1829,379 @@ def import_apple_health_zip(zip_bytes: bytes, days_back: int = 365) -> Dict[str,
     if body_rows:
         _upsert_batched(supabase, "body", body_rows, on_conflict="measured_date")
 
-    # Konditionspass & Styrkepass
-    if workouts_parsed:
-        _upsert_batched(supabase, "workouts", workouts_parsed, on_conflict="strava_id", chunk=25)
+    workouts_clean = _deduplicate_workouts_by_id(workouts_parsed)
+    if workouts_clean:
+        _upsert_batched(supabase, "workouts", workouts_clean, on_conflict="strava_id", chunk=25)
 
     inserted_str = 0
     if strength_parsed:
         existing_s = supabase.table("strength_logs").select("workout_date, session_name").execute().data or []
         seen_s = {(str(r.get("workout_date")), str(r.get("session_name"))) for r in existing_s}
-        new_s = [r for r in strength_parsed if (r["workout_date"], r["session_name"]) not in seen_s]
-        if new_s:
-            for i in range(0, len(new_s), 40):
-                supabase.table("strength_logs").insert(new_s[i : i + 40]).execute()
-            inserted_str = len(new_s)
+        deduped_s: List[Dict[str, Any]] = []
+        for row in strength_parsed:
+            key_s = (row["workout_date"], row["session_name"])
+            if key_s not in seen_s:
+                seen_s.add(key_s)
+                deduped_s.append(row)
+        if deduped_s:
+            for i in range(0, len(deduped_s), 40):
+                supabase.table("strength_logs").insert(deduped_s[i : i + 40]).execute()
+            inserted_str = len(deduped_s)
 
     return {
         "recovery": len(rec_rows),
         "sleep": len(sleep_rows),
-        "workouts": len(workouts_parsed),
+        "workouts": len(workouts_clean),
         "strength": inserted_str,
         "body": len(body_rows),
     }
 
 
+def _extract_qty_unit(val: Any, default_unit: str = "") -> Tuple[Optional[float], str]:
+    """Läs ut (värde, enhet) från Health Auto Export-fält som kan vara dict eller tal."""
+    if isinstance(val, dict):
+        qty = safe_float(val.get("qty"))
+        unit = str(val.get("units") or val.get("unit") or default_unit).strip().lower()
+        return qty, unit
+    return safe_float(val), default_unit.strip().lower()
+
+
+def import_health_auto_export_json(raw_bytes: bytes) -> Dict[str, int]:
+    """Parsa JSON-export från iOS-appen Health Auto Export och upserta till Supabase."""
+    supabase = init_supabase()
+    if supabase is None:
+        raise RuntimeError("Supabase är inte konfigurerat i Secrets.")
+
+    payload = json.loads(raw_bytes.decode("utf-8"))
+    root_data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    raw_workouts = root_data.get("workouts") or []
+    raw_metrics = root_data.get("metrics") or []
+
+    workouts_parsed: List[Dict[str, Any]] = []
+    strength_parsed: List[Dict[str, Any]] = []
+
+    for w in raw_workouts:
+        if not isinstance(w, dict):
+            continue
+        start_raw = str(w.get("start") or w.get("startDate") or "")
+        end_raw = str(w.get("end") or w.get("endDate") or "")
+        start_dt = _parse_apple_timestamp(start_raw)
+        if start_dt is None:
+            continue
+        end_dt = _parse_apple_timestamp(end_raw)
+
+        dur_val, dur_unit = _extract_qty_unit(w.get("duration"))
+        span_sec = (end_dt - start_dt).total_seconds() if end_dt else None
+        if dur_val is None or dur_val <= 0:
+            moving_s = max(1, int(round(span_sec or 1800.0)))
+        elif "min" in dur_unit:
+            moving_s = max(1, int(round(dur_val * 60.0)))
+        elif "h" in dur_unit:
+            moving_s = max(1, int(round(dur_val * 3600.0)))
+        elif "s" in dur_unit:
+            moving_s = max(1, int(round(dur_val)))
+        elif span_sec and abs(span_sec - dur_val * 60.0) < abs(span_sec - dur_val):
+            moving_s = max(1, int(round(dur_val * 60.0)))
+        else:
+            moving_s = max(1, int(round(dur_val)))
+
+        dist_val, dist_unit = _extract_qty_unit(w.get("distance") if w.get("distance") is not None else w.get("totalDistance"), "km")
+        if dist_val is None:
+            dist_m = 0.0
+        elif dist_unit == "m":
+            dist_m = dist_val
+        elif dist_unit == "mi":
+            dist_m = dist_val * 1609.344
+        else:
+            dist_m = dist_val * 1000.0
+
+        cal_src = w.get("activeEnergyBurned") if w.get("activeEnergyBurned") is not None else w.get("totalEnergyBurned")
+        if cal_src is None:
+            cal_src = w.get("activeEnergy")
+        cal_val, cal_unit = _extract_qty_unit(cal_src, "kcal")
+        if cal_val is not None and cal_unit == "kj":
+            cal_val = cal_val / 4.184
+
+        avg_hr, _ = _extract_qty_unit(w.get("avgHeartRate"))
+        max_hr, _ = _extract_qty_unit(w.get("maxHeartRate"))
+        if isinstance(w.get("heartRate"), dict):
+            avg_hr = avg_hr or safe_float(w["heartRate"].get("avg"))
+            max_hr = max_hr or safe_float(w["heartRate"].get("max"))
+        hr_pts = [safe_float(p.get("qty")) for p in (w.get("heartRateData") or []) if isinstance(p, dict)]
+        hr_pts_clean = [h for h in hr_pts if h is not None and h > 0]
+        if hr_pts_clean:
+            avg_hr = avg_hr or (sum(hr_pts_clean) / len(hr_pts_clean))
+            max_hr = max_hr or max(hr_pts_clean)
+
+        elev_val, elev_unit = _extract_qty_unit(w.get("elevationUp") if w.get("elevationUp") is not None else w.get("elevation"), "m")
+        elev_m = (elev_val / 100.0) if (elev_val and elev_unit == "cm") else (elev_val or 0.0)
+
+        route_pts = w.get("route") or []
+        coords: List[Tuple[float, float]] = []
+        for pt in route_pts:
+            if not isinstance(pt, dict):
+                continue
+            lat = safe_float(pt.get("lat") if pt.get("lat") is not None else pt.get("latitude"))
+            lon = safe_float(pt.get("lon") if pt.get("lon") is not None else pt.get("longitude"))
+            if lat is not None and lon is not None:
+                coords.append((lat, lon))
+        encoded_poly = None
+        start_latlng = None
+        if len(coords) >= 2:
+            step = max(1, len(coords) // 600)
+            sampled = coords[::step]
+            if sampled[-1] != coords[-1]:
+                sampled.append(coords[-1])
+            encoded_poly = polyline.encode(sampled)
+            start_latlng = [coords[0][0], coords[0][1]]
+
+        raw_name = str(w.get("name") or w.get("workoutActivityType") or "Workout")
+        nice_name, sport_t, category = _map_activity_sport(raw_name)
+        if category == "strength":
+            hr_txt = f"{int(round(avg_hr))} bpm" if avg_hr else "–"
+            strength_parsed.append(
+                {
+                    "workout_date": start_dt.date().isoformat(),
+                    "session_name": raw_name,
+                    "muscle_groups": ["Bröst", "Rygg", "Ben/Glutes"],
+                    "exercise": "Styrkepass (Apple Hälsa)",
+                    "sets": 1,
+                    "reps": 1,
+                    "weight_kg": 0,
+                    "notes": f"{int(round(moving_s / 60.0))} min · Snittpuls {hr_txt}",
+                }
+            )
+        else:
+            avg_spd = round(dist_m / float(moving_s), 4) if dist_m > 0 else None
+            workouts_parsed.append(
+                {
+                    "strava_id": int(start_dt.timestamp()),
+                    "name": raw_name if len(raw_name) > 2 else nice_name,
+                    "sport_type": sport_t,
+                    "start_date": start_dt.isoformat(),
+                    "distance_m": round(dist_m, 1),
+                    "moving_time_s": moving_s,
+                    "elapsed_time_s": moving_s,
+                    "total_elevation_gain": round(elev_m, 1),
+                    "average_speed": avg_spd,
+                    "gap_speed": avg_spd,
+                    "calories": round(cal_val) if cal_val and cal_val > 0 else None,
+                    "average_heartrate": round(avg_hr, 1) if avg_hr else None,
+                    "max_heartrate": round(max_hr, 1) if max_hr else None,
+                    "summary_polyline": encoded_poly,
+                    "start_latlng": start_latlng,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+
+    steps_day: Dict[str, float] = defaultdict(float)
+    cal_day: Dict[str, float] = defaultdict(float)
+    hrv_day: Dict[str, List[float]] = defaultdict(list)
+    rhr_day: Dict[str, List[float]] = defaultdict(list)
+    resp_day: Dict[str, List[float]] = defaultdict(list)
+    weight_day: Dict[str, float] = {}
+    sleep_day: Dict[str, Dict[str, float]] = {}
+
+    for m in raw_metrics:
+        if not isinstance(m, dict):
+            continue
+        m_name = str(m.get("name") or "").strip().lower()
+        m_unit = str(m.get("units") or m.get("unit") or "").strip().lower()
+        for pt in m.get("data") or []:
+            if not isinstance(pt, dict):
+                continue
+            d_str = str(pt.get("date") or "")[:10]
+            if len(d_str) != 10:
+                continue
+            if "step" in m_name or "steg" in m_name:
+                v = safe_float(pt.get("qty"))
+                if v and v > 0:
+                    steps_day[d_str] += v
+            elif "active_energy" in m_name or "aktiv energi" in m_name:
+                v = safe_float(pt.get("qty"))
+                if v and v > 0:
+                    cal_day[d_str] += (v / 4.184) if m_unit == "kj" else v
+            elif "heart_rate_variability" in m_name or "hrv" in m_name:
+                v = safe_float(pt.get("qty"))
+                if v and v > 0:
+                    hrv_day[d_str].append(v)
+            elif "resting_heart_rate" in m_name or "vilopuls" in m_name:
+                v = safe_float(pt.get("qty"))
+                if v and v > 0:
+                    rhr_day[d_str].append(v)
+            elif "respiratory" in m_name or "andning" in m_name:
+                v = safe_float(pt.get("qty"))
+                if v and v > 0:
+                    resp_day[d_str].append(v)
+            elif "weight" in m_name or "vikt" in m_name:
+                v = safe_float(pt.get("qty"))
+                if v and v > 0:
+                    weight_day[d_str] = v
+            elif "sleep" in m_name or "sömn" in m_name:
+                deep = safe_float(pt.get("deep"), 0.0) or 0.0
+                rem = safe_float(pt.get("rem"), 0.0) or 0.0
+                core = safe_float(pt.get("core"), 0.0) or 0.0
+                awake = safe_float(pt.get("awake"), 0.0) or 0.0
+                tot = safe_float(pt.get("totalSleep") if pt.get("totalSleep") is not None else pt.get("asleep"), 0.0) or 0.0
+                if tot <= 0:
+                    tot = deep + rem + core
+                if tot > 24 or "min" in m_unit:
+                    deep, rem, core, awake, tot = deep / 60.0, rem / 60.0, core / 60.0, awake / 60.0, tot / 60.0
+                if tot > 0.2:
+                    sleep_day[d_str] = {"total": tot, "deep": deep, "rem": rem, "core": core, "awake": awake}
+
+    all_rec_dates = set(steps_day.keys()) | set(cal_day.keys()) | set(hrv_day.keys()) | set(rhr_day.keys())
+    rec_rows: List[Dict[str, Any]] = []
+    for d_str in sorted(all_rec_dates):
+        day_hrv = round(sum(hrv_day[d_str]) / len(hrv_day[d_str]), 1) if hrv_day.get(d_str) else None
+        day_rhr = round(sum(rhr_day[d_str]) / len(rhr_day[d_str]), 1) if rhr_day.get(d_str) else None
+        idx_val = None
+        if day_hrv is not None or day_rhr is not None:
+            idx_val = max(20, min(100, int(round(65.0 + ((day_hrv - 55.0) * 0.6 if day_hrv else 0.0) + ((52.0 - day_rhr) * 1.2 if day_rhr else 0.0)))))
+        rec_rows.append(
+            {
+                "log_date": d_str,
+                "steps": int(round(steps_day.get(d_str, 0.0))),
+                "active_calories": round(cal_day.get(d_str, 0.0), 1),
+                "hrv_ms": day_hrv,
+                "resting_hr": day_rhr,
+                "recovery_index": idx_val,
+                "source": "health_auto_export",
+            }
+        )
+    if rec_rows:
+        _upsert_batched(supabase, "recovery", rec_rows, on_conflict="log_date")
+
+    sleep_rows: List[Dict[str, Any]] = []
+    for d_str, stg in sorted(sleep_day.items()):
+        tot = stg["total"]
+        sc = max(0, min(100, int(round((tot / 8.0) * 100.0))))
+        sleep_rows.append(
+            {
+                "sleep_date": d_str,
+                "total_hours": round(tot, 2),
+                "deep_hours": round(stg["deep"], 2),
+                "rem_hours": round(stg["rem"], 2),
+                "core_hours": round(stg["core"], 2),
+                "awake_hours": round(stg["awake"], 2),
+                "sleep_score": sc,
+                "resting_hr": round(sum(rhr_day[d_str]) / len(rhr_day[d_str]), 1) if rhr_day.get(d_str) else None,
+                "respiratory_rate": round(sum(resp_day[d_str]) / len(resp_day[d_str]), 1) if resp_day.get(d_str) else None,
+                "source": "health_auto_export",
+            }
+        )
+    if sleep_rows:
+        _upsert_batched(supabase, "sleep", sleep_rows, on_conflict="sleep_date")
+
+    body_rows = [{"measured_date": d, "weight_kg": round(w, 1), "height_cm": None} for d, w in sorted(weight_day.items())]
+    if body_rows:
+        _upsert_batched(supabase, "body", body_rows, on_conflict="measured_date")
+
+    workouts_clean = _deduplicate_workouts_by_id(workouts_parsed)
+    if workouts_clean:
+        _upsert_batched(supabase, "workouts", workouts_clean, on_conflict="strava_id", chunk=25)
+
+    inserted_str = 0
+    if strength_parsed:
+        existing_s = supabase.table("strength_logs").select("workout_date, session_name").execute().data or []
+        seen_s = {(str(r.get("workout_date")), str(r.get("session_name"))) for r in existing_s}
+        deduped_s: List[Dict[str, Any]] = []
+        for row in strength_parsed:
+            key_s = (row["workout_date"], row["session_name"])
+            if key_s not in seen_s:
+                seen_s.add(key_s)
+                deduped_s.append(row)
+        if deduped_s:
+            for i in range(0, len(deduped_s), 40):
+                supabase.table("strength_logs").insert(deduped_s[i : i + 40]).execute()
+            inserted_str = len(deduped_s)
+
+    return {
+        "recovery": len(rec_rows),
+        "sleep": len(sleep_rows),
+        "workouts": len(workouts_clean),
+        "strength": inserted_str,
+        "body": len(body_rows),
+    }
+
+
+def get_sync_freshness_items(
+    workouts_df: pd.DataFrame,
+    strength_df: pd.DataFrame,
+    sleep_df: pd.DataFrame,
+    recovery_df: pd.DataFrame,
+) -> List[Dict[str, Any]]:
+    """Beräkna senaste synkdatum och antal dagar sedan för varje datakategori i Supabase."""
+    today = date.today()
+    items: List[Dict[str, Any]] = []
+
+    def _latest_date(df: pd.DataFrame, col: str) -> Optional[date]:
+        if df.empty or col not in df.columns:
+            return None
+        s = pd.to_datetime(df[col], utc=True, errors="coerce").dropna()
+        return s.max().date() if not s.empty else None
+
+    rec_valid = recovery_df
+    if not recovery_df.empty and "steps" in recovery_df.columns:
+        steps_s = pd.to_numeric(recovery_df["steps"], errors="coerce").fillna(0)
+        hrv_s = pd.to_numeric(recovery_df.get("hrv_ms"), errors="coerce")
+        rec_nz = recovery_df[(steps_s > 0) | hrv_s.notna()]
+        if not rec_nz.empty:
+            rec_valid = rec_nz
+
+    specs = [
+        ("Löppass", _latest_date(workouts_df, "start_date")),
+        ("Styrka", _latest_date(strength_df, "workout_date")),
+        ("Sömn", _latest_date(sleep_df, "sleep_date")),
+        ("Steg / HRV", _latest_date(rec_valid, "log_date")),
+    ]
+    for label, dt_val in specs:
+        if dt_val is None:
+            items.append({"label": label, "date_str": "Saknas", "days_ago": None, "color": STRAVA_ORANGE, "sub": "Ingen data"})
+        else:
+            days_ago = max(0, (today - dt_val).days)
+            if days_ago <= 3:
+                col, sub = APPLE_GREEN, "Aktuell"
+            elif days_ago <= 14:
+                col, sub = APPLE_YELLOW, f"{days_ago} d sedan"
+            else:
+                col, sub = STRAVA_ORANGE, f"{days_ago} d sedan"
+            items.append({"label": label, "date_str": dt_val.isoformat(), "days_ago": days_ago, "color": col, "sub": sub})
+    return items
+
+
 def render_apple_health_zip_importer(key_suffix: str = "main", expanded: bool = False) -> None:
-    """Rendera uploader för Apple Hälsa export.zip för att få in all gammal historik."""
-    with st.expander("📦 Importera ALL historik från Apple Hälsa (export.zip)", expanded=expanded):
+    """Rendera uploader för Apple Hälsa export.zip och Health Auto Export .json."""
+    with st.expander("📦 Importera ALL historik (Apple Hälsa .zip / Health Auto Export .json)", expanded=expanded):
         st.caption(
             "På iPhone: Öppna **Apple Hälsa** → tryck på din **profilbild (HK)** → scrolla längst ner → "
-            "**Exportera all hälsodata** → ladda upp `export.zip` här så läses all historik in automatiskt!"
+            "**Exportera all hälsodata** → ladda upp `export.zip` (eller en `.json`-fil från *Health Auto Export*)."
         )
         c1, c2 = st.columns([2, 1])
         with c1:
-            zip_file = st.file_uploader(
-                "Välj export.zip från Apple Hälsa",
-                type=["zip"],
+            up_file = st.file_uploader(
+                "Välj export.zip från Apple Hälsa eller .json från Health Auto Export",
+                type=["zip", "json"],
                 key=f"ah_zip_{key_suffix}",
             )
         with c2:
             days_choice = st.selectbox(
-                "Hur långt bakåt?",
+                "Hur långt bakåt? (.zip)",
                 options=[90, 180, 365, 0],
                 index=2,
                 format_func=lambda d: "Alla år" if d == 0 else f"Senaste {d} dagarna",
                 key=f"ah_days_{key_suffix}",
             )
 
-        if st.button("Läs in all historik till Supabase", type="primary", disabled=zip_file is None, key=f"ah_btn_{key_suffix}"):
-            with st.spinner("Packar upp export.xml och synkar steg, sömn, vilopuls, HRV och pass..."):
+        if st.button("Läs in all historik till Supabase", type="primary", disabled=up_file is None, key=f"ah_btn_{key_suffix}"):
+            is_json = str(getattr(up_file, "name", "")).lower().endswith(".json")
+            spin_txt = "Läser in Health Auto Export (.json) till Supabase..." if is_json else "Streamar export.xml och synkar steg, sömn, vilopuls, HRV och pass..."
+            with st.spinner(spin_txt):
                 try:
-                    stats = import_apple_health_zip(zip_file.getvalue(), days_back=int(days_choice))
+                    if is_json:
+                        stats = import_health_auto_export_json(up_file.getvalue())
+                    else:
+                        stats = import_apple_health_zip(up_file, days_back=int(days_choice))
                     clear_data_cache()
                     st.success(
                         f"Klart! Synkade {stats['recovery']} dagars steg/HRV, {stats['sleep']} sömnnätter, "
@@ -1678,7 +2209,7 @@ def render_apple_health_zip_importer(key_suffix: str = "main", expanded: bool = 
                     )
                     st.rerun()
                 except Exception as exc:
-                    st.error(f"Kunde inte läsa export.zip: {exc}")
+                    st.error(f"Kunde inte läsa filen: {exc}")
 
 
 # =============================================================================
@@ -1694,6 +2225,22 @@ def render_overview_tab(
     """Rendera Flik 1: Ren Apple HIG-översikt utan dubbletter."""
     st.markdown('<div class="apple-large-title">Översikt</div>', unsafe_allow_html=True)
     today = date.today()
+    sync_items = get_sync_freshness_items(workouts_df, strength_df, sleep_df, recovery_df)
+    w_days = [it["days_ago"] for it in sync_items if it["label"] in ("Löppass", "Styrka") and it["days_ago"] is not None]
+    w_dates = [it["date_str"] for it in sync_items if it["label"] in ("Löppass", "Styrka") and it["days_ago"] is not None]
+    if not w_days or min(w_days) > 7:
+        latest_w_txt = max(w_dates) if w_dates else "saknas"
+        st.markdown(
+            "".join(
+                [
+                    f'<div class="apple-card" style="border-left: 3px solid {STRAVA_ORANGE}; padding: 10px 14px; margin-bottom: 12px;">',
+                    '<div style="font-size:0.84rem; font-weight:700; color:#ffffff;">📡 Väntar på nyare träningspass</div>',
+                    f'<div style="font-size:0.78rem; color:{MUTED_TEXT}; margin-top:2px;">Senaste träningspasset i Supabase är från <strong>{esc(latest_w_txt)}</strong>. Öppna <strong>👤 Du → Synkstatus &amp; Import</strong> för att läsa in nya pass från Apple Hälsa.</div>',
+                    '</div>',
+                ]
+            ),
+            unsafe_allow_html=True,
+        )
 
     # 1. Apple Watch Aktivitetsringar
     render_activity_rings_card(workouts_df, strength_df, recovery_df)
@@ -3236,30 +3783,52 @@ def render_profile_goals_coach_tab(
                     )
                     st.altair_chart(style_altair_dark(w_chart, height=190), use_container_width=True)
 
+        st.markdown('<div class="section-title">📡 Synkstatus (senaste data i Supabase)</div>', unsafe_allow_html=True)
+        freshness = get_sync_freshness_items(workouts_df, strength_df, sleep_df, recovery_df)
+        sync_cards = "".join(
+            [
+                build_kpi_card_html(it["label"], it["date_str"], it["sub"], accent=it["color"])
+                for it in freshness
+            ]
+        )
+        st.markdown(f'<div class="kpi-grid-2">{sync_cards}</div>', unsafe_allow_html=True)
+        workout_days_list = [it["days_ago"] for it in freshness if it["label"] in ("Löppass", "Styrka") and it["days_ago"] is not None]
+        is_workouts_stale = (not workout_days_list) or min(workout_days_list) > 7
+
         st.markdown(
-            f"""
-            <div class="apple-card" style="border-left: 4px solid {APPLE_BLUE};">
-                <div style="font-weight:700; font-size:0.9rem; color:#ffffff;">📱 Använd som iPhone-app (Helskärm)</div>
-                <div style="font-size:0.78rem; color:{MUTED_TEXT}; margin-top:4px;">
-                    Öppna länken i <strong>Safari</strong> på iPhone → tryck på <strong>Dela</strong> (rutan med pil upp) → välj
-                    <strong>Lägg till på hemskärmen</strong> så får du en egen appikon och snabb åtkomst!
-                </div>
-            </div>
-            """,
+            "".join(
+                [
+                    f'<div class="apple-card" style="border-left: 4px solid {APPLE_BLUE};">',
+                    '<div style="font-weight:700; font-size:0.9rem; color:#ffffff;">📱 Använd som iPhone-app (Helskärm)</div>',
+                    f'<div style="font-size:0.78rem; color:{MUTED_TEXT}; margin-top:4px;">',
+                    'Öppna länken i <strong>Safari</strong> på iPhone → tryck på <strong>Dela</strong> (rutan med pil upp) → välj ',
+                    '<strong>Lägg till på hemskärmen</strong> så får du en egen appikon och snabb åtkomst!',
+                    '</div>',
+                    '</div>',
+                ]
+            ),
             unsafe_allow_html=True,
         )
-        render_apple_health_zip_importer(key_suffix="profile", expanded=False)
-        with st.expander("📲 Apple Genvägar & varför träningspass gav felmeddelande", expanded=False):
+        render_apple_health_zip_importer(key_suffix="profile", expanded=is_workouts_stale)
+        base_sb_url = get_secret("SUPABASE_URL").rstrip("/") or "https://jtflphwokogvcrnejqja.supabase.co"
+        with st.expander("📲 Apple Genvägar & varför träningspass gav felmeddelande", expanded=is_workouts_stale):
             st.markdown(
-                """
-                **Vad Apple Genvägar tillåter automatiskt:**
-                - Inbyggda blocket **Sök efter hälsoprov** kan läsa **Steg, Aktiv energi, Vilopuls, HRV, Andningsfrekvens, Sömnanalys, Vikt** och **Gång- + löpdistans**.
-                - Apple har **inget** inbyggt genvägsblock för att exportera färdiga träningspass (`HKWorkout`) — därför ger Genvägar ett felmeddelande om man ber den hämta hela träningspass.
-
-                **Två gratis sätt att få in ALL data:**
-                1. **All historik + GPS + splits:** Exportera i *Apple Hälsa → Profilbild → Exportera all hälsodata* och ladda upp `export.zip` ovan.
-                2. **Dagliga träningspass automatiskt (gratis):** Installera gratisappen **Actions** (av Sindre Sorhus) på App Store — den lägger till blocket *Get Workouts* i iPhone Genvägar som kan posta till `sync_workout`.
-                """
+                "\n".join(
+                    [
+                        "**Varför träningspass inte kommit in efter augusti:**",
+                        "- Apples inbyggda genvägsblock **Sök efter hälsoprov** tillåter bara enkla hälsomått (**Steg, Aktiv energi, Vilopuls, HRV, Andningsfrekvens, Sömn, Vikt**). Apple har **inget** inbyggt block för färdiga träningspass (`HKWorkout`), så Genvägar gav ett felmeddelande när den bad om träningspass.",
+                        "- Om träningspass-steget ligger kvar i samma Genväg kan hela automatiseringen avbrytas innan den når `sync_recovery` och `sync_sleep`.",
+                        "",
+                        "**Så fixar du allt (100 % gratis):**",
+                        "1. **Få in ALLA missade pass från augusti tills idag:** Öppna **Apple Hälsa** → tryck på din profilbild → **Exportera all hälsodata** → ladda upp `export.zip` direkt i rutan ovan (eller `.json` om du använder *Health Auto Export*).",
+                        "2. **Automatisk synk varje dag framåt:**",
+                        "  - Ta bort träningspass-steget ur din befintliga morgon-genväg så att Steg, HRV & Sömn går igenom till:",
+                        f"    - `{base_sb_url}/rest/v1/rpc/sync_recovery`",
+                        f"    - `{base_sb_url}/rest/v1/rpc/sync_sleep` *(kom ihåg att hämta egenskapen **Varaktighet** för sömnproven)*",
+                        "  - För nya träningspass automatiskt (gratis): installera **Actions** (av Sindre Sorhus) på App Store och lägg till blocket **Find Workout** i en egen Genväg som gör `POST` mot:",
+                        f"    - `{base_sb_url}/rest/v1/rpc/sync_workout` *(med samma `?apikey=...`-queryparameter)*",
+                    ]
+                )
             )
 
         with st.form("body_form"):
