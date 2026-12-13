@@ -97,7 +97,7 @@ st.set_page_config(
 
 
 def inject_custom_css() -> None:
-    """Applicera iOS 26 Liquid Glass + Apple Health / Apple Fitness mörkt iPhone-tema."""
+    """Applicera Apple HIG Dark Mode + Liquid Glass + Strava-accenter."""
     st.markdown(
         f"""
         <style>
@@ -105,74 +105,104 @@ def inject_custom_css() -> None:
             display: none !important;
         }}
         .stApp {{
-            background: radial-gradient(circle at 75% -5%, rgba(10, 132, 255, 0.09) 0%, #000000 38%, #000000 100%);
-            color: #f5f5f7;
+            background-color: #000000;
+            color: #ffffff;
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         }}
         .block-container {{
-            padding: 1rem 1.2rem 120px 1.2rem !important;
-            max-width: 1280px;
+            padding: 0.9rem 1.25rem 155px 1.25rem !important;
+            max-width: 1120px;
+        }}
+        .apple-large-title {{
+            font-size: 2rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            line-height: 1.1;
+            color: #ffffff;
+            margin: 2px 0 12px 0;
         }}
         @media (max-width: 768px) {{
             .block-container {{
-                padding: 0.65rem 0.65rem 120px 0.65rem !important;
+                padding: 0.65rem 0.75rem 155px 0.75rem !important;
+            }}
+            .apple-large-title {{
+                font-size: 1.75rem !important;
+                margin: 0 0 10px 0 !important;
             }}
             .apple-card {{
                 padding: 13px 14px !important;
-                border-radius: 20px !important;
+                border-radius: 18px !important;
             }}
             .apple-card-value {{
                 font-size: 1.32rem !important;
             }}
             .section-title {{
-                font-size: 1.04rem !important;
-                margin: 12px 0 8px 0 !important;
+                font-size: 1.02rem !important;
+                margin: 14px 0 8px 0 !important;
             }}
         }}
         .apple-card {{
-            background: linear-gradient(180deg, #18181b 0%, #121215 100%);
-            border: 1px solid rgba(255, 255, 255, 0.09);
-            border-radius: 22px;
+            background-color: #1c1c1e;
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
+            border-radius: 20px;
             padding: 15px 17px;
-            margin-bottom: 10px;
-            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            margin-bottom: 12px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
         }}
         .apple-card-label {{
-            font-size: 0.72rem;
+            font-size: 0.71rem;
             font-weight: 700;
             letter-spacing: 0.04em;
             text-transform: uppercase;
-            color: {MUTED_TEXT};
+            color: #8e8e93;
             margin-bottom: 5px;
         }}
         .apple-card-value {{
-            font-size: 1.56rem;
+            font-size: 1.54rem;
             font-weight: 800;
             line-height: 1.15;
             color: #ffffff;
         }}
         .apple-card-sub {{
-            font-size: 0.76rem;
-            color: #a1a1aa;
-            margin-top: 5px;
+            font-size: 0.75rem;
+            color: #8e8e93;
+            margin-top: 4px;
+        }}
+        .apple-list {{
+            background-color: #1c1c1e;
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
+            border-radius: 20px;
+            overflow: hidden;
+            margin-bottom: 12px;
+        }}
+        .apple-list-row {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 15px;
+            border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+        }}
+        .apple-list-row:last-child {{
+            border-bottom: none;
         }}
         .ios-header-bar {{
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            margin-bottom: 8px;
+            gap: 10px;
+            margin-bottom: 4px;
         }}
         .hk-avatar {{
-            width: 36px;
-            height: 36px;
+            width: 34px;
+            height: 34px;
             border-radius: 50%;
-            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            background: linear-gradient(135deg, {STRAVA_ORANGE} 0%, #c2410c 100%);
             border: 1px solid rgba(255, 255, 255, 0.25);
             display: flex;
             align-items: center;
             justify-content: center;
             font-weight: 800;
-            font-size: 0.85rem;
+            font-size: 0.82rem;
             color: #ffffff;
             flex-shrink: 0;
         }}
@@ -180,12 +210,11 @@ def inject_custom_css() -> None:
             display: flex;
             align-items: center;
             gap: 18px;
-            background: linear-gradient(180deg, #18181b 0%, #121215 100%);
-            border: 1px solid rgba(255, 255, 255, 0.09);
-            border-radius: 22px;
+            background-color: #1c1c1e;
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
+            border-radius: 20px;
             padding: 16px;
-            margin-bottom: 10px;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            margin-bottom: 12px;
         }}
         .cal-28-grid {{
             display: grid;
@@ -203,34 +232,23 @@ def inject_custom_css() -> None:
             justify-content: center;
             font-size: 0.76rem;
             font-weight: 700;
-            background: #27272a;
-            color: #a1a1aa;
+            background: #2c2c2e;
+            color: #8e8e93;
         }}
         .cal-28-dot-on {{
             background: {STRAVA_ORANGE};
             color: #ffffff;
-            box-shadow: 0 3px 10px rgba(252, 76, 2, 0.45);
+            box-shadow: 0 3px 10px rgba(252, 76, 2, 0.42);
         }}
         .cal-28-dot-today {{
             border: 2px solid #ffffff;
-        }}
-        .spark-row {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            background: linear-gradient(180deg, #18181b 0%, #121215 100%);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 20px;
-            padding: 14px 16px;
-            margin-bottom: 9px;
         }}
         .vitals-strip {{
             display: flex;
             align-items: center;
             justify-content: space-between;
-            background: rgba(10, 132, 255, 0.10);
-            border: 1px solid rgba(10, 132, 255, 0.25);
+            background: rgba(10, 132, 255, 0.12);
+            border: 0.5px solid rgba(10, 132, 255, 0.28);
             border-radius: 14px;
             padding: 10px 14px;
             margin-top: 8px;
@@ -241,24 +259,24 @@ def inject_custom_css() -> None:
             gap: 10px;
         }}
         .vital-dot {{
-            width: 12px;
-            height: 12px;
+            width: 11px;
+            height: 11px;
             border-radius: 50%;
             background: #60a5fa;
-            border: 2px solid #09090b;
-            box-shadow: 0 0 8px rgba(59, 130, 246, 0.9);
+            border: 2px solid #000000;
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.85);
         }}
         .kpi-grid-2 {{
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 10px;
-            margin-bottom: 10px;
+            margin-bottom: 12px;
         }}
         .kpi-grid-3 {{
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 10px;
-            margin-bottom: 10px;
+            margin-bottom: 12px;
         }}
         .kpi-grid-5 {{
             display: grid;
@@ -289,115 +307,23 @@ def inject_custom_css() -> None:
             display: inline-block;
             background: rgba(252, 76, 2, 0.16);
             color: {STRAVA_ORANGE};
-            border: 1px solid rgba(252, 76, 2, 0.45);
+            border: 1px solid rgba(252, 76, 2, 0.42);
             border-radius: 999px;
             padding: 3px 10px;
             font-size: 0.72rem;
             font-weight: 700;
             letter-spacing: 0.03em;
         }}
-        .day-strip {{
-            display: grid;
-            grid-template-columns: repeat(7, minmax(0, 1fr));
-            gap: 6px;
-            background: #141417;
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            border-radius: 18px;
-            padding: 10px 8px;
-            margin-bottom: 12px;
-        }}
-        .day-pill {{
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 7px 2px;
-            border-radius: 14px;
-            font-size: 0.72rem;
-            font-weight: 700;
-            color: #8e8e93;
-        }}
-        .day-pill-active {{
-            background: linear-gradient(180deg, #ff621f 0%, {STRAVA_ORANGE} 100%);
-            color: #ffffff;
-            box-shadow: 0 4px 12px rgba(252, 76, 2, 0.35);
-        }}
-        .day-pill-today {{
-            border: 1.5px solid rgba(255, 255, 255, 0.65);
-            color: #ffffff;
-        }}
-        .focus-card {{
-            background: linear-gradient(135deg, #1a1a1e 0%, #141417 100%);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 18px;
-            padding: 15px 16px;
-            margin-bottom: 12px;
-        }}
-        .focus-segments {{
-            display: grid;
-            grid-template-columns: repeat(16, minmax(0, 1fr));
-            gap: 4px;
-            margin: 10px 0 8px 0;
-        }}
-        .focus-seg-on {{
-            height: 7px;
-            border-radius: 999px;
-            background: {APPLE_GREEN};
-        }}
-        .focus-seg-off {{
-            height: 7px;
-            border-radius: 999px;
-            background: #2c2c30;
-        }}
-        .streak-box {{
-            display: grid;
-            grid-template-columns: 1fr 1.35fr;
-            gap: 14px;
-            align-items: center;
-            background: linear-gradient(180deg, #1a1a1e 0%, #141417 100%);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 18px;
-            padding: 16px;
-            margin-bottom: 12px;
-        }}
-        .dot-grid {{
-            display: grid;
-            grid-template-columns: repeat(7, 1fr);
-            gap: 6px;
-            justify-items: center;
-        }}
-        .dot-cell {{
-            width: 11px;
-            height: 11px;
-            border-radius: 50%;
-            background: #2c2c30;
-        }}
-        .dot-cell-on {{
-            background: #ffffff;
-            box-shadow: 0 0 8px rgba(252, 76, 2, 0.75);
-            border: 2px solid {STRAVA_ORANGE};
-        }}
-        .activity-row {{
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            background: #151518;
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            border-radius: 16px;
-            padding: 12px 14px;
-            margin-bottom: 8px;
-        }}
         .activity-icon {{
-            width: 38px;
-            height: 38px;
+            width: 36px;
+            height: 36px;
             border-radius: 50%;
-            background: rgba(252, 76, 2, 0.18);
-            border: 1px solid rgba(252, 76, 2, 0.45);
+            background: rgba(252, 76, 2, 0.16);
+            border: 1px solid rgba(252, 76, 2, 0.40);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 1.05rem;
+            font-size: 1rem;
             flex-shrink: 0;
         }}
         .zone-row {{
@@ -409,7 +335,7 @@ def inject_custom_css() -> None:
             font-size: 0.8rem;
         }}
         .zone-track {{
-            background: #232328;
+            background: #2c2c2e;
             border-radius: 6px;
             height: 18px;
             overflow: hidden;
@@ -419,11 +345,11 @@ def inject_custom_css() -> None:
             border-radius: 6px;
         }}
         .muscle-card {{
-            background-color: {CARD_BG};
+            background-color: #1c1c1e;
             border-radius: 14px;
             padding: 11px 10px;
             text-align: center;
-            border: 1px solid rgba(255, 255, 255, 0.08);
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
             margin-bottom: 8px;
         }}
         .muscle-status-pill {{
@@ -435,26 +361,34 @@ def inject_custom_css() -> None:
             margin-top: 5px;
         }}
         .goal-card {{
-            background: linear-gradient(135deg, #1c1c1e 0%, #232327 100%);
+            background: #1c1c1e;
             border-left: 4px solid {STRAVA_ORANGE};
-            border-radius: 12px;
-            padding: 12px 16px;
+            border-radius: 14px;
+            padding: 12px 15px;
             margin-bottom: 10px;
         }}
         .pr-card {{
-            background-color: {CARD_BG};
+            background-color: #1c1c1e;
             border: 1px solid rgba(252, 76, 2, 0.28);
             border-radius: 14px;
-            padding: 13px 15px;
+            padding: 12px 14px;
             margin-bottom: 8px;
         }}
         .section-title {{
             font-size: 1.08rem;
-            font-weight: 800;
+            font-weight: 700;
+            letter-spacing: -0.01em;
             color: #ffffff;
-            margin: 14px 0 8px 0;
+            margin: 16px 0 8px 0;
         }}
-        /* --- FLOATING iOS 26 LIQUID GLASS BOTTOM DOCK --- */
+        button[kind="primary"] {{
+            background-color: {STRAVA_ORANGE} !important;
+            border-color: {STRAVA_ORANGE} !important;
+            color: #ffffff !important;
+            border-radius: 12px !important;
+            font-weight: 700 !important;
+        }}
+        /* --- FLOATING APPLE LIQUID GLASS BOTTOM DOCK --- */
         div[data-testid="stTabs"],
         div[data-testid="stTabs"] > div {{
             transform: none !important;
@@ -463,35 +397,33 @@ def inject_custom_css() -> None:
         div[data-testid="stTabs"] [role="tablist"],
         div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
             position: fixed !important;
-            bottom: 14px !important;
+            bottom: 24px !important;
             left: 50% !important;
             transform: translateX(-50%) !important;
-            width: min(calc(100vw - 16px), 540px) !important;
+            width: min(calc(100vw - 32px), 520px) !important;
             height: auto !important;
             min-height: 54px !important;
             z-index: 9999 !important;
             display: flex !important;
-            gap: 2px !important;
-            background: rgba(26, 26, 30, 0.68) !important;
-            backdrop-filter: blur(28px) saturate(195%) !important;
-            -webkit-backdrop-filter: blur(28px) saturate(195%) !important;
+            gap: 3px !important;
+            background: rgba(28, 28, 30, 0.80) !important;
+            backdrop-filter: blur(26px) saturate(190%) !important;
+            -webkit-backdrop-filter: blur(26px) saturate(190%) !important;
             border: 1px solid rgba(255, 255, 255, 0.18) !important;
-            border-radius: 36px !important;
+            border-radius: 32px !important;
             padding: 5px 6px !important;
-            box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.34) !important;
+            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.72), inset 0 1px 1px rgba(255, 255, 255, 0.30) !important;
             justify-content: space-around !important;
             align-items: center !important;
             flex-wrap: nowrap !important;
             overflow: visible !important;
         }}
-        div[data-testid="stTabs"] [role="tablist"]::before,
-        div[data-testid="stTabs"] div[data-baseweb="tab-list"]::before {{
-            content: "";
-            position: absolute;
-            inset: 0;
-            border-radius: 36px;
-            border-top: 1px solid rgba(255, 255, 255, 0.28);
-            pointer-events: none;
+        @media (max-width: 768px) {{
+            div[data-testid="stTabs"] [role="tablist"],
+            div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
+                bottom: max(54px, calc(34px + env(safe-area-inset-bottom, 20px))) !important;
+                width: min(calc(100vw - 20px), 420px) !important;
+            }}
         }}
         div[data-baseweb="tab-highlight"],
         div[data-baseweb="tab-border"],
@@ -503,24 +435,26 @@ def inject_custom_css() -> None:
         div[data-testid="stTabs"] button[role="tab"],
         button[data-baseweb="tab"] {{
             border-radius: 26px !important;
-            padding: 5px 1px !important;
+            padding: 6px 2px !important;
             margin: 0 !important;
+            min-height: 46px !important;
             height: auto !important;
             font-weight: 700 !important;
-            font-size: 0.60rem !important;
+            font-size: 0.62rem !important;
             line-height: 1.15 !important;
-            color: #a1a1aa !important;
+            color: #8e8e93 !important;
             text-align: center !important;
             flex: 1 1 0 !important;
             min-width: 0 !important;
             max-width: 16.7% !important;
             overflow: hidden !important;
             background: transparent !important;
-            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+            border: 1px solid transparent !important;
+            transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
         }}
         div[data-testid="stTabs"] button[role="tab"] p,
         button[data-baseweb="tab"] p {{
-            font-size: 0.60rem !important;
+            font-size: 0.62rem !important;
             line-height: 1.15 !important;
             margin: 0 !important;
             white-space: normal !important;
@@ -535,14 +469,15 @@ def inject_custom_css() -> None:
         }}
         div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
-            background: rgba(255, 255, 255, 0.14) !important;
-            color: {RING_EXERCISE} !important;
-            box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38), 0 4px 12px rgba(0, 0, 0, 0.32) !important;
+            background: rgba(252, 76, 2, 0.22) !important;
+            color: {STRAVA_ORANGE} !important;
+            border: 1px solid rgba(252, 76, 2, 0.48) !important;
+            box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.28) !important;
         }}
         div[data-testid="stMetric"] {{
-            background-color: {CARD_BG};
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 14px;
+            background-color: #1c1c1e;
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
+            border-radius: 16px;
             padding: 12px 14px;
         }}
         </style>
@@ -1202,7 +1137,8 @@ def render_training_load_card(
     load_7d = sum(loads[-7:]) / 7.0
     load_28d = sum(loads) / 28.0
     if load_28d > 0.1:
-        pct_diff = int(round(((load_7d - load_28d) / load_28d) * 100.0))
+        raw_pct = int(round(((load_7d - load_28d) / load_28d) * 100.0))
+        pct_diff = max(-95, min(150, raw_pct))
     else:
         pct_diff = 0
 
@@ -1746,7 +1682,7 @@ def render_apple_health_zip_importer(key_suffix: str = "main", expanded: bool = 
 
 
 # =============================================================================
-# Flik 1: ❤️ Översikt (Apple Hälsa / Apple Fitness + Strava)
+# Flik 1: ❤️ Översikt (Apple Hälsa & Fitness utan dubbletter)
 # =============================================================================
 def render_overview_tab(
     workouts_df: pd.DataFrame,
@@ -1755,90 +1691,16 @@ def render_overview_tab(
     recovery_df: pd.DataFrame,
     goals_df: Optional[pd.DataFrame] = None,
 ) -> None:
-    """Rendera Flik 1: Mobilanpassad översikt i iOS Apple Hälsa & Apple Fitness-stil."""
+    """Rendera Flik 1: Ren Apple HIG-översikt utan dubbletter."""
+    st.markdown('<div class="apple-large-title">Översikt</div>', unsafe_allow_html=True)
     today = date.today()
-    week_start_date = today - timedelta(days=today.weekday())
-    render_apple_health_zip_importer(key_suffix="overview", expanded=False)
+
+    # 1. Apple Watch Aktivitetsringar
     render_activity_rings_card(workouts_df, strength_df, recovery_df)
-    render_training_load_card(workouts_df, strength_df, recovery_df, sleep_df)
-    render_four_week_calendar(workouts_df, strength_df)
-    active_dates = set()
-    if not workouts_df.empty and "start_date" in workouts_df.columns:
-        for dt_val in pd.to_datetime(workouts_df["start_date"], utc=True, errors="coerce").dropna():
-            active_dates.add(dt_val.date())
-    if not strength_df.empty and "workout_date" in strength_df.columns:
-        for dt_val in pd.to_datetime(strength_df["workout_date"], errors="coerce").dropna():
-            active_dates.add(dt_val.date())
 
-    # 1. Veckoremsa (Mån - Sön) i Strava iOS-stil
-    week_start_date = today - timedelta(days=today.weekday())
-    day_names = ["Mån", "Tis", "Ons", "Tor", "Fre", "Lör", "Sön"]
-    strip_cells: List[str] = []
-    for i in range(7):
-        d_cur = week_start_date + timedelta(days=i)
-        is_active = d_cur in active_dates
-        is_today = d_cur == today
-        cls = "day-pill"
-        if is_active:
-            cls += " day-pill-active"
-        elif is_today:
-            cls += " day-pill-today"
-        mark = "🔥" if is_active else str(d_cur.day)
-        strip_cells.append(
-            f'<div class="{cls}">'
-            f'<span style="font-size:0.68rem; opacity:0.85;">{day_names[i]}</span>'
-            f'<span style="font-size:0.88rem; margin-top:2px;">{mark}</span>'
-            f'</div>'
-        )
-    st.markdown(f'<div class="day-strip">{"".join(strip_cells)}</div>', unsafe_allow_html=True)
-
-    # 2. Aktivt Fokusmål (segmenterad progressbar som i Strava iOS)
-    if goals_df is not None and not goals_df.empty and "status" in goals_df.columns:
-        active_goals = goals_df[goals_df["status"] == "Aktiv"]
-        if not active_goals.empty:
-            fg = active_goals.iloc[0]
-            pct = max(0, min(100, safe_int(fg.get("progress_pct"), 0) or 0))
-            filled_segs = int(round((pct / 100.0) * 16))
-            segs_html = "".join(
-                f'<div class="{"focus-seg-on" if k < filled_segs else "focus-seg-off"}"></div>'
-                for k in range(16)
-            )
-            t_date_raw = pd.to_datetime(fg.get("target_date"), errors="coerce")
-            countdown = ""
-            t_date_str = ""
-            if pd.notna(t_date_raw):
-                days_left = (t_date_raw.date() - today).days
-                t_date_str = t_date_raw.strftime("%Y-%m-%d")
-                if days_left >= 14:
-                    countdown = f"{days_left // 7} veckor kvar"
-                elif days_left >= 0:
-                    countdown = f"{days_left} dagar kvar"
-                else:
-                    countdown = "Måldatum passerat"
-            st.markdown(
-                f"""
-                <div class="focus-card">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <span class="strava-badge">DITT FOKUS · {esc(fg.get("category"))}</span>
-                        <span style="font-weight:800; color:{APPLE_GREEN}; font-size:0.9rem;">{pct}%</span>
-                    </div>
-                    <div style="font-size:1.15rem; font-weight:800; color:#ffffff; margin-top:8px;">
-                        {esc(fg.get("title"))} ({esc(fg.get("target_value"))})
-                    </div>
-                    <div class="focus-segments">{segs_html}</div>
-                    <div style="display:flex; justify-content:space-between; font-size:0.76rem; color:{MUTED_TEXT};">
-                        <span>{esc(countdown or "Pågående mål")}</span>
-                        <span>{esc(t_date_str)}</span>
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-    # 3. Fastnålat idag (2x2 på iPhone, 4x1 på desktop)
-    st.markdown('<div class="section-title">📌 Fastnålat idag</div>', unsafe_allow_html=True)
+    # 2. Fastnålat (2x2 Apple-kort)
     today_steps = "–"
-    steps_sub = "Ingen stegdata ännu"
+    steps_sub = "Väntar på iOS-genväg"
     if not recovery_df.empty:
         rec_sorted = recovery_df.copy()
         rec_sorted["log_date_dt"] = pd.to_datetime(rec_sorted["log_date"], errors="coerce")
@@ -1877,167 +1739,31 @@ def render_overview_tab(
             calc_score = max(0, min(100, int(round((hrs / 8.0) * 100))))
             sleep_score_str = f"{calc_score}/100"
         if hrs is not None and hrs > 0:
-            sleep_sub = f"Senaste: {format_hours_hm(hrs)}"
+            slp_dt = latest_slp.get("sleep_date_dt")
+            dt_lbl = f" · {slp_dt.strftime('%d/%m')}" if pd.notna(slp_dt) else ""
+            sleep_sub = f"{format_hours_hm(hrs)}{dt_lbl}"
 
     streak_weeks = compute_training_streak_weeks(workouts_df, strength_df)
     pinned_html = "".join(
         [
-            build_kpi_card_html("Dagens Steg", today_steps, steps_sub, accent=APPLE_BLUE, icon="👟"),
+            build_kpi_card_html("Steg", today_steps, steps_sub, accent=RING_STAND, icon="👟"),
             build_kpi_card_html("Sömnpoäng", sleep_score_str, sleep_sub, accent=APPLE_PURPLE, icon="🛌"),
-            build_kpi_card_html("Återhämtning", recovery_val, recovery_sub, accent=APPLE_GREEN, icon="🔋"),
-            build_kpi_card_html("Träningssvit", f"{streak_weeks} veckor", "I rad med pass", accent=STRAVA_ORANGE, icon="🔥"),
+            build_kpi_card_html("Återhämtning", recovery_val, recovery_sub, accent=RING_EXERCISE, icon="🔋"),
+            build_kpi_card_html("Träningssvit", f"{streak_weeks} v", "Veckor i rad", accent=STRAVA_ORANGE, icon="🔥"),
         ]
     )
     st.markdown(f'<div class="kpi-grid-2">{pinned_html}</div>', unsafe_allow_html=True)
 
-    # 4. Denna vecka + 12-veckorsgraf (Strava iPhone "This week / Past 12 weeks")
-    st.markdown('<div class="section-title">📈 Denna vecka & 12-veckorstrend</div>', unsafe_allow_html=True)
-    week_start_ts = pd.Timestamp(week_start_date, tz="UTC")
-    week_runs = 0
-    week_run_km = 0.0
-    week_run_sec = 0
-    week_elev_m = 0.0
-    if not workouts_df.empty and "start_date" in workouts_df.columns:
-        w_df = workouts_df.copy()
-        w_df["dt"] = pd.to_datetime(w_df["start_date"], utc=True, errors="coerce")
-        this_week_w = w_df[w_df["dt"] >= week_start_ts]
-        week_runs = len(this_week_w)
-        week_run_km = float(this_week_w.get("distance_m", pd.Series(dtype=float)).fillna(0).sum()) / 1000.0
-        week_run_sec = int(this_week_w.get("moving_time_s", pd.Series(dtype=int)).fillna(0).sum())
-        week_elev_m = float(this_week_w.get("total_elevation_gain", pd.Series(dtype=float)).fillna(0).sum())
+    # 3. Träningsbelastning (7d vs 28d) + Vitalparametrar över natten
+    render_training_load_card(workouts_df, strength_df, recovery_df, sleep_df)
 
-    week_strength_sessions = 0
-    if not strength_df.empty and "workout_date" in strength_df.columns:
-        s_df = strength_df.copy()
-        s_df["dt"] = pd.to_datetime(s_df["workout_date"], errors="coerce")
-        this_week_s = s_df[s_df["dt"].dt.date >= week_start_date]
-        if not this_week_s.empty:
-            week_strength_sessions = len(
-                this_week_s.assign(
-                    d=this_week_s["dt"].dt.date.astype(str),
-                    sn=this_week_s.get("session_name", "Pass").fillna("Pass"),
-                )[["d", "sn"]].drop_duplicates()
-            )
+    # 4. 4-veckors träningskalender (enda korttidskalendern i appen)
+    render_four_week_calendar(workouts_df, strength_df)
 
-    total_week_sec = week_run_sec + week_strength_sessions * 45 * 60
-    total_logged_runs = len(workouts_df) if not workouts_df.empty else 0
-    week_grid_html = "".join(
-        [
-            build_kpi_card_html("Distans", f"{week_run_km:.1f} km", f"{week_runs} löp / {total_logged_runs} tot", accent=STRAVA_ORANGE),
-            build_kpi_card_html("Tid", format_duration(total_week_sec) if total_week_sec > 0 else "0:00", f"{week_strength_sessions} styrkepass", accent=APPLE_RED),
-            build_kpi_card_html("Höjdökning", f"{week_elev_m:.0f} m", "Denna vecka", accent=APPLE_GREEN),
-        ]
-    )
-    st.markdown(f'<div class="kpi-grid-3">{week_grid_html}</div>', unsafe_allow_html=True)
-
-    # 12-veckors orange area+linjediagram (inspirerat av Strava Progress)
-    trend_rows: List[Dict[str, Any]] = []
-    if not workouts_df.empty and "start_date" in workouts_df.columns:
-        w_tmp = workouts_df.copy()
-        w_tmp["dt"] = pd.to_datetime(w_tmp["start_date"], utc=True, errors="coerce").dt.tz_localize(None)
-        w_tmp = w_tmp.dropna(subset=["dt"])
-        for _, row in w_tmp.iterrows():
-            mins = (safe_float(row.get("moving_time_s"), 0.0) or 0.0) / 60.0
-            trend_rows.append({"dt": row["dt"], "minuter": mins})
-    if not strength_df.empty and "workout_date" in strength_df.columns:
-        s_tmp = strength_df.copy()
-        s_tmp["dt"] = pd.to_datetime(s_tmp["workout_date"], errors="coerce")
-        s_tmp = s_tmp.dropna(subset=["dt"])
-        if not s_tmp.empty:
-            unique_s = s_tmp.assign(
-                d=s_tmp["dt"].dt.date,
-                sn=s_tmp.get("session_name", "Pass").fillna("Pass"),
-            )[["d", "sn"]].drop_duplicates()
-            for _, row in unique_s.iterrows():
-                trend_rows.append({"dt": pd.Timestamp(row["d"]), "minuter": 45.0})
-
-    if trend_rows:
-        t_df = pd.DataFrame(trend_rows)
-        t_df["sort_dt"] = t_df["dt"].dt.to_period("W-SUN").apply(lambda p: p.start_time)
-        t_df["Vecka"] = t_df["sort_dt"].dt.strftime("%d %b")
-        grouped_12 = (
-            t_df.groupby(["sort_dt", "Vecka"], as_index=False)["minuter"]
-            .sum()
-            .sort_values("sort_dt")
-            .tail(12)
-        )
-        base_12 = alt.Chart(grouped_12).encode(
-            x=alt.X("Vecka:N", sort=list(grouped_12["Vecka"]), title="Senaste veckorna"),
-            y=alt.Y("minuter:Q", title="Träning (min)"),
-            tooltip=["Vecka", alt.Tooltip("minuter:Q", format=".0f", title="Minuter")],
-        )
-        area_12 = base_12.mark_area(color=STRAVA_ORANGE, opacity=0.22)
-        line_12 = base_12.mark_line(color=STRAVA_ORANGE, strokeWidth=2.5)
-        pts_12 = base_12.mark_point(filled=True, fill="#141417", stroke=STRAVA_ORANGE, strokeWidth=2, size=65)
-        st.altair_chart(style_altair_dark(area_12 + line_12 + pts_12, height=210), use_container_width=True)
-
-    # 5. Streak-flamma + Månadens aktivitetsprickar & Stegdiagram
-    col_streak, col_steps = st.columns([1, 1.2])
-    with col_streak:
-        days_in_month = calendar.monthrange(today.year, today.month)[1]
-        dots_html = "".join(
-            f'<div class="{"dot-cell dot-cell-on" if date(today.year, today.month, d_num) in active_dates else "dot-cell"}" '
-            f'title="{today.year}-{today.month:02d}-{d_num:02d}"></div>'
-            for d_num in range(1, days_in_month + 1)
-        )
-        flame_svg = (
-            '<svg width="46" height="54" viewBox="0 0 46 54" fill="none" xmlns="http://www.w3.org/2000/svg">'
-            '<path d="M24 3C24 3 38 14 38 29C38 39.5 31.3 48 23 48C14.7 48 8 39.5 8 29C8 21 12 15 16 11'
-            'C16 17 19 20 22 20C19 13 24 3 24 3Z" fill="#fc4c02"/>'
-            '<path d="M23 23C23 23 30 29 30 36C30 41 26.9 45 23 45C19.1 45 16 41 16 36C16 31 19 27 23 23Z" fill="#ff9a5a"/>'
-            '</svg>'
-        )
-        st.markdown(
-            f"""
-            <div class="streak-box">
-                <div style="text-align:center;">
-                    {flame_svg}
-                    <div style="font-size:1.75rem; font-weight:900; color:#ffffff; line-height:1;">{streak_weeks}</div>
-                    <div style="font-size:0.78rem; color:{MUTED_TEXT}; font-weight:700; margin-top:2px;">Veckors svit</div>
-                </div>
-                <div>
-                    <div style="font-size:0.75rem; font-weight:700; color:{MUTED_TEXT}; text-transform:uppercase; margin-bottom:8px;">
-                        Denna månad ({today.strftime('%b %Y')})
-                    </div>
-                    <div class="dot-grid">{dots_html}</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    with col_steps:
-        if not recovery_df.empty and "log_date" in recovery_df.columns and "steps" in recovery_df.columns:
-            r_chart_df = recovery_df.copy()
-            r_chart_df["dt"] = pd.to_datetime(r_chart_df["log_date"], errors="coerce")
-            r_chart_df = r_chart_df.dropna(subset=["dt"])
-            r_chart_df["steps"] = pd.to_numeric(r_chart_df["steps"], errors="coerce").fillna(0)
-            if (r_chart_df["steps"] > 0).any():
-                r_chart_df = r_chart_df[r_chart_df["steps"] > 0]
-            if not r_chart_df.empty:
-                r_chart_df["Vecka"] = r_chart_df["dt"].dt.to_period("W-SUN").apply(lambda p: p.start_time.strftime("%d %b"))
-                r_chart_df["sort_dt"] = r_chart_df["dt"].dt.to_period("W-SUN").apply(lambda p: p.start_time)
-                weekly_steps = (
-                    r_chart_df.groupby(["sort_dt", "Vecka"], as_index=False)["steps"]
-                    .mean()
-                    .sort_values("sort_dt")
-                    .tail(8)
-                )
-                bar_steps = (
-                    alt.Chart(weekly_steps)
-                    .mark_bar(cornerRadiusTopLeft=6, cornerRadiusTopRight=6, color=APPLE_BLUE)
-                    .encode(
-                        x=alt.X("Vecka:N", sort=list(weekly_steps["Vecka"]), title="Steg / vecka"),
-                        y=alt.Y("steps:Q", title="Snitt steg/dag"),
-                        tooltip=["Vecka", alt.Tooltip("steps:Q", format=",.0f", title="Steg/dag")],
-                    )
-                )
-                st.altair_chart(style_altair_dark(bar_steps, height=185), use_container_width=True)
-
-    # 6. Senaste Aktiviteter (Strava iPhone-flöde)
+    # 5. Senaste träningspass (Apple inset grouped list)
     feed_items: List[Dict[str, Any]] = []
     if not workouts_df.empty and "start_date" in workouts_df.columns:
-        for _, r in workouts_df.head(6).iterrows():
+        for _, r in workouts_df.head(5).iterrows():
             dt_v = pd.to_datetime(r.get("start_date"), utc=True, errors="coerce")
             if pd.isna(dt_v):
                 continue
@@ -2072,26 +1798,25 @@ def render_overview_tab(
     if feed_items:
         st.markdown('<div class="section-title">⚡ Senaste träningspass</div>', unsafe_allow_html=True)
         feed_items.sort(key=lambda x: x["dt"], reverse=True)
-        for item in feed_items[:5]:
-            st.markdown(
-                f"""
-                <div class="activity-row">
-                    <div style="display:flex; align-items:center; gap:12px;">
-                        <div class="activity-icon">{item["icon"]}</div>
-                        <div>
-                            <div style="font-weight:700; color:#ffffff; font-size:0.95rem;">{esc(item["title"])}</div>
-                            <div style="font-size:0.76rem; color:{MUTED_TEXT};">{esc(item["sub"])}</div>
-                        </div>
-                    </div>
-                    <div style="font-weight:800; color:{STRAVA_ORANGE}; font-size:1.02rem; white-space:nowrap;">
-                        {esc(item["metric"])}
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
+        rows_html: List[str] = []
+        for item in feed_items[:4]:
+            rows_html.append(
+                f'<div class="apple-list-row">'
+                f'<div style="display:flex; align-items:center; gap:12px;">'
+                f'<div class="activity-icon">{item["icon"]}</div>'
+                f'<div>'
+                f'<div style="font-weight:700; color:#ffffff; font-size:0.93rem;">{esc(item["title"])}</div>'
+                f'<div style="font-size:0.75rem; color:#8e8e93;">{esc(item["sub"])}</div>'
+                f'</div>'
+                f'</div>'
+                f'<div style="font-weight:800; color:{STRAVA_ORANGE}; font-size:0.98rem; white-space:nowrap;">'
+                f'{esc(item["metric"])}'
+                f'</div>'
+                f'</div>'
             )
-
-    render_health_sparkline_cards(recovery_df, sleep_df)
+        st.markdown(f'<div class="apple-list">{"".join(rows_html)}</div>', unsafe_allow_html=True)
+    else:
+        st.caption("Inga pass synkade ännu. Importera via 👤 Du → Synk & Import från iPhone.")
 
 
 # =============================================================================
@@ -2485,14 +2210,14 @@ def render_iphone_workout_importer(expanded: bool = False) -> None:
 
 
 def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> None:
-    """Rendera Flik 2: Löpning, GPS-karta & iPhone-import."""
+    """Rendera Flik 2: Löpning, GPS-karta, Pulszoner & GPX-import."""
+    st.markdown('<div class="apple-large-title">Löpning</div>', unsafe_allow_html=True)
     render_category_goals(goals_df, "Löpning")
     render_iphone_workout_importer(expanded=workouts_df.empty)
 
     if workouts_df.empty:
         st.info(
-            "Inga löppass finns i Supabase ännu. Ladda upp en `.gpx`-fil från din iPhone/Apple Watch "
-            "ovan eller synka via Apple Genvägar (se README)."
+            "Inga löppass finns i Supabase ännu. Ladda upp en `.gpx`-fil ovan eller synka via `👤 Du → Synk & Import`."
         )
         return
 
@@ -2542,8 +2267,14 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
     )
     st.markdown(f'<div class="kpi-grid-5">{kpi_cards_html}</div>', unsafe_allow_html=True)
 
-    # Karta + Deltider
-    col_map, col_splits = st.columns([1.25, 1])
+    # Karta + Deltider (ren, villkorlig rendering utan 5 info-rutor)
+    splits = parse_json_field(run.get("splits_metric"), [])
+    has_splits = isinstance(splits, list) and len(splits) > 0
+    if has_splits:
+        col_map, col_splits = st.columns([1.25, 1])
+    else:
+        col_map = st.container()
+        col_splits = None
 
     with col_map:
         st.markdown('<div class="section-title">🗺️ GPS-rutt</div>', unsafe_allow_html=True)
@@ -2621,17 +2352,16 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
             st_folium(
                 fmap,
                 use_container_width=True,
-                height=360,
+                height=340,
                 returned_objects=[],
                 key=f"run_map_{run.get('strava_id', selected_idx)}_{map_style}",
             )
         else:
-            st.info("Ingen GPS-polyline finns för det här passet (t.ex. löpband eller inomhuspass).")
+            st.caption("Ingen GPS-rutt finns för detta pass.")
 
-    with col_splits:
-        st.markdown('<div class="section-title">⏱️ Deltider per kilometer</div>', unsafe_allow_html=True)
-        splits = parse_json_field(run.get("splits_metric"), [])
-        if isinstance(splits, list) and splits:
+    if col_splits is not None:
+        with col_splits:
+            st.markdown('<div class="section-title">⏱️ Deltider per kilometer</div>', unsafe_allow_html=True)
             split_rows: List[Dict[str, Any]] = []
             for idx_s, sp in enumerate(splits, start=1):
                 if not isinstance(sp, dict):
@@ -2650,14 +2380,9 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                     }
                 )
             if split_rows:
-                st.dataframe(pd.DataFrame(split_rows), use_container_width=True, hide_index=True, height=380)
-            else:
-                st.info("Inga kilometerdeltider tillgängliga.")
-        else:
-            st.info("Inga kilometerdeltider sparade för detta pass.")
+                st.dataframe(pd.DataFrame(split_rows), use_container_width=True, hide_index=True, height=340)
 
-    # Grafer för Puls, Höjd och Effekt
-    st.markdown('<div class="section-title">📊 Puls, Höjd & Effekt</div>', unsafe_allow_html=True)
+    # Grafer för Puls, Höjd och Effekt (endast om strömdata finns)
     streams = parse_json_field(run.get("streams"), {})
     stream_df = pd.DataFrame()
     if isinstance(streams, dict) and streams:
@@ -2669,55 +2394,59 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
 
     x_col = "distance_km" if "distance_km" in stream_df.columns else ("index" if "index" in stream_df.columns else None)
     x_title = "Distans (km)" if x_col == "distance_km" else "Sekvens"
+    has_hr_s = bool(x_col and "heartrate" in stream_df.columns and stream_df["heartrate"].notna().any())
+    has_alt_s = bool(x_col and "altitude" in stream_df.columns and stream_df["altitude"].notna().any())
+    has_w_s = bool(x_col and "watts" in stream_df.columns and stream_df["watts"].notna().any())
 
-    g1, g2, g3 = st.columns(3)
-    with g1:
-        if x_col and "heartrate" in stream_df.columns and stream_df["heartrate"].notna().any():
-            hr_chart = (
-                alt.Chart(stream_df)
-                .mark_area(color=APPLE_RED, opacity=0.35, line={"color": APPLE_RED, "strokeWidth": 2})
-                .encode(
-                    x=alt.X(f"{x_col}:Q", title=x_title),
-                    y=alt.Y("heartrate:Q", title="Puls (bpm)", scale=alt.Scale(zero=False)),
-                    tooltip=[alt.Tooltip(f"{x_col}:Q", title=x_title), alt.Tooltip("heartrate:Q", title="Puls")],
+    if has_hr_s or has_alt_s or has_w_s:
+        st.markdown('<div class="section-title">📊 Puls, Höjd & Effekt</div>', unsafe_allow_html=True)
+        chart_items: List[Tuple[str, alt.Chart]] = []
+        if has_hr_s:
+            chart_items.append(
+                (
+                    "hr",
+                    alt.Chart(stream_df)
+                    .mark_area(color=APPLE_RED, opacity=0.35, line={"color": APPLE_RED, "strokeWidth": 2})
+                    .encode(
+                        x=alt.X(f"{x_col}:Q", title=x_title),
+                        y=alt.Y("heartrate:Q", title="Puls (bpm)", scale=alt.Scale(zero=False)),
+                        tooltip=[alt.Tooltip(f"{x_col}:Q", title=x_title), alt.Tooltip("heartrate:Q", title="Puls")],
+                    ),
                 )
             )
-            st.altair_chart(style_altair_dark(hr_chart, height=220), use_container_width=True)
-        else:
-            st.info("Pulsström saknas för detta pass.")
-
-    with g2:
-        if x_col and "altitude" in stream_df.columns and stream_df["altitude"].notna().any():
-            alt_chart = (
-                alt.Chart(stream_df)
-                .mark_area(color=APPLE_BLUE, opacity=0.35, line={"color": APPLE_BLUE, "strokeWidth": 2})
-                .encode(
-                    x=alt.X(f"{x_col}:Q", title=x_title),
-                    y=alt.Y("altitude:Q", title="Höjd (m)", scale=alt.Scale(zero=False)),
-                    tooltip=[alt.Tooltip(f"{x_col}:Q", title=x_title), alt.Tooltip("altitude:Q", title="Höjd")],
+        if has_alt_s:
+            chart_items.append(
+                (
+                    "alt",
+                    alt.Chart(stream_df)
+                    .mark_area(color=APPLE_BLUE, opacity=0.35, line={"color": APPLE_BLUE, "strokeWidth": 2})
+                    .encode(
+                        x=alt.X(f"{x_col}:Q", title=x_title),
+                        y=alt.Y("altitude:Q", title="Höjd (m)", scale=alt.Scale(zero=False)),
+                        tooltip=[alt.Tooltip(f"{x_col}:Q", title=x_title), alt.Tooltip("altitude:Q", title="Höjd")],
+                    ),
                 )
             )
-            st.altair_chart(style_altair_dark(alt_chart, height=220), use_container_width=True)
-        else:
-            st.info("Höjdström saknas för detta pass.")
-
-    with g3:
-        if x_col and "watts" in stream_df.columns and stream_df["watts"].notna().any():
-            watts_chart = (
-                alt.Chart(stream_df)
-                .mark_line(color=STRAVA_ORANGE, strokeWidth=2)
-                .encode(
-                    x=alt.X(f"{x_col}:Q", title=x_title),
-                    y=alt.Y("watts:Q", title="Effekt (W)", scale=alt.Scale(zero=False)),
-                    tooltip=[alt.Tooltip(f"{x_col}:Q", title=x_title), alt.Tooltip("watts:Q", title="Watt")],
+        if has_w_s:
+            chart_items.append(
+                (
+                    "watts",
+                    alt.Chart(stream_df)
+                    .mark_line(color=STRAVA_ORANGE, strokeWidth=2)
+                    .encode(
+                        x=alt.X(f"{x_col}:Q", title=x_title),
+                        y=alt.Y("watts:Q", title="Effekt (W)", scale=alt.Scale(zero=False)),
+                        tooltip=[alt.Tooltip(f"{x_col}:Q", title=x_title), alt.Tooltip("watts:Q", title="Watt")],
+                    ),
                 )
             )
-            st.altair_chart(style_altair_dark(watts_chart, height=220), use_container_width=True)
-        else:
-            st.info("Effektdata (Watt) saknas för detta pass.")
+        cols = st.columns(len(chart_items))
+        for idx_c, (_, ch) in enumerate(chart_items):
+            with cols[idx_c]:
+                st.altair_chart(style_altair_dark(ch, height=210), use_container_width=True)
 
-    # Pulszoner för valt pass
-    pass_max_hr = max_hr if (max_hr is not None and max_hr > 140) else 192
+    # Pulszoner för valt pass (använd realistisk maxpuls >= 192 bpm)
+    pass_max_hr = max(192, max_hr or 0)
     render_hr_zones_card(
         df.iloc[[selected_idx]],
         max_hr=pass_max_hr,
@@ -2725,15 +2454,14 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
         subtitle=f"Baserat på maxpuls {pass_max_hr} bpm",
     )
 
-    # Segment- och utmärkelsekort
-    st.markdown('<div class="section-title">🏅 Utmärkelser & Segment</div>', unsafe_allow_html=True)
     best_efforts = parse_json_field(run.get("best_efforts"), [])
     segment_efforts = parse_json_field(run.get("segment_efforts"), [])
+    has_awards = isinstance(best_efforts, list) and any(safe_int(e.get("pr_rank")) in (1, 2, 3) for e in best_efforts if isinstance(e, dict))
+    has_segs = isinstance(segment_efforts, list) and len(segment_efforts) > 0
 
-    award_col, seg_col = st.columns(2)
-    with award_col:
-        awards_shown = 0
-        if isinstance(best_efforts, list):
+    if has_awards or has_segs:
+        st.markdown('<div class="section-title">🏅 Utmärkelser & Segment</div>', unsafe_allow_html=True)
+        if has_awards:
             for eff in best_efforts:
                 if not isinstance(eff, dict):
                     continue
@@ -2742,32 +2470,12 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                     medal = "🥇 PR #1" if pr_rank == 1 else ("🥈 #2" if pr_rank == 2 else "🥉 #3")
                     t_str = format_duration(eff.get("elapsed_time"))
                     st.markdown(
-                        f"""
-                        <div class="pr-card">
-                            <span class="strava-badge">{medal}</span>
-                            <strong style="margin-left:8px;">{esc(eff.get("name"))}</strong>
-                            <span style="float:right; font-weight:700; color:{STRAVA_ORANGE};">{esc(t_str)}</span>
-                        </div>
-                        """,
+                        f'<div class="pr-card"><span class="strava-badge">{medal}</span>'
+                        f'<strong style="margin-left:8px;">{esc(eff.get("name"))}</strong>'
+                        f'<span style="float:right; font-weight:700; color:{STRAVA_ORANGE};">{esc(t_str)}</span></div>',
                         unsafe_allow_html=True,
                     )
-                    awards_shown += 1
-        if awards_shown == 0:
-            pr_total = safe_int(run.get("pr_count"), 0) or 0
-            ach_total = safe_int(run.get("achievement_count"), 0) or 0
-            st.markdown(
-                f"""
-                <div class="apple-card">
-                    <div class="apple-card-label">Utmärkelser</div>
-                    <div class="apple-card-value">{ach_total} utmärkelser · {pr_total} PR</div>
-                    <div class="apple-card-sub">Inga topp-3 best efforts registrerade på detta pass.</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-    with seg_col:
-        if isinstance(segment_efforts, list) and segment_efforts:
+        if has_segs:
             seg_rows: List[Dict[str, Any]] = []
             for seg in segment_efforts[:10]:
                 if not isinstance(seg, dict):
@@ -2784,8 +2492,19 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                     }
                 )
             st.dataframe(pd.DataFrame(seg_rows), use_container_width=True, hide_index=True)
-        else:
-            st.info("Inga Strava-segment kopplade till detta pass.")
+
+    if not has_splits and not (has_hr_s or has_alt_s or has_w_s):
+        st.caption("Deltider per km och detaljerade puls-/höjdgrafer visas automatiskt för pass som importerats från `.gpx` eller `export.zip`.")
+
+    with st.expander("🗑️ Ta bort valt löppass"):
+        st.caption("Tar bort detta pass permanent från Supabase.")
+        if st.button("Bekräfta radering av pass", key=f"del_run_{run.get('strava_id', selected_idx)}"):
+            sb = init_supabase()
+            if sb and run.get("strava_id") is not None:
+                sb.table("workouts").delete().eq("strava_id", int(run["strava_id"])).execute()
+                clear_data_cache()
+                st.success("Passet raderat.")
+                st.rerun()
 
 
 def render_anatomical_muscle_svg(recovery_map: Dict[str, Dict[str, Any]]) -> None:
@@ -2908,6 +2627,11 @@ def render_strength_summary_and_1rm(strength_df: pd.DataFrame) -> None:
 # =============================================================================
 def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> None:
     """Rendera Flik 3: Styrketräning, anatomisk muskelkarta, 1RM och loggning."""
+    st.markdown(
+        '<div class="apple-large-title">Styrka</div>'
+        '<div class="apple-subtitle">Muskelåterhämtning, 1RM &amp; loggning</div>',
+        unsafe_allow_html=True,
+    )
     render_category_goals(goals_df, "Styrka")
     render_strength_summary_and_1rm(strength_df)
 
@@ -2954,8 +2678,22 @@ def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> No
                 options=MUSCLE_GROUPS,
                 default=default_muscles,
             )
-            exercise_hint = f"T.ex. {', '.join(suggested_exercises[:3])}" if suggested_exercises else "T.ex. Chins"
-            exercise_name = st.text_input("Övning", placeholder=exercise_hint)
+            exercise_options = list(suggested_exercises) if suggested_exercises else [
+                "Bänkpress",
+                "Knäböj",
+                "Marklyft",
+                "Militärpress",
+                "Chins",
+                "Skivstångsrodd",
+            ]
+            selected_exercise = st.selectbox(
+                "Övning",
+                options=exercise_options + ["Annan övning..."],
+            )
+            custom_exercise = st.text_input(
+                "Egen övning (om du valde Annan övning...)",
+                placeholder="T.ex. Kabelrodd, Bulgarian split squat...",
+            )
 
         f3, f4, f5, f6 = st.columns([1, 1, 1, 2])
         with f3:
@@ -2969,16 +2707,21 @@ def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> No
 
         save_btn = st.form_submit_button("Spara övning i Supabase", type="primary")
         if save_btn:
+            resolved_exercise = (
+                custom_exercise.strip()
+                if selected_exercise == "Annan övning..."
+                else selected_exercise.strip()
+            )
             if supabase is None:
                 st.error("Supabase är inte konfigurerat i Secrets.")
-            elif not exercise_name.strip():
-                st.warning("Fyll i namnet på övningen innan du sparar.")
+            elif not resolved_exercise:
+                st.warning("Välj en övning eller fyll i namnet under Egen övning innan du sparar.")
             else:
                 payload = {
                     "workout_date": workout_date.isoformat(),
                     "session_name": session_name.strip() or template_name,
                     "muscle_groups": selected_muscles if selected_muscles else ["Core"],
-                    "exercise": exercise_name.strip(),
+                    "exercise": resolved_exercise,
                     "sets": int(sets),
                     "reps": int(reps),
                     "weight_kg": float(weight_kg),
@@ -2987,7 +2730,7 @@ def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> No
                 try:
                     supabase.table("strength_logs").insert(payload).execute()
                     clear_data_cache()
-                    st.success(f"Sparade {exercise_name.strip()} ({sets}x{reps} @ {weight_kg:g} kg)!")
+                    st.success(f"Sparade {resolved_exercise} ({sets}x{reps} @ {weight_kg:g} kg)!")
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Kunde inte spara i Supabase: {exc}")
@@ -3086,6 +2829,11 @@ def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> No
 # =============================================================================
 def render_sleep_tab(sleep_df: pd.DataFrame) -> None:
     """Rendera Flik 4: Sömnanalys i Apple Hälsa-stil."""
+    st.markdown(
+        '<div class="apple-large-title">Sömn</div>'
+        '<div class="apple-subtitle">Sömnstadier, vitalparametrar &amp; historik</div>',
+        unsafe_allow_html=True,
+    )
     period_choice = st.radio("Tidsperiod", options=[7, 30], format_func=lambda d: f"Senaste {d} dagarna", horizontal=True)
 
     if not sleep_df.empty and "sleep_date" in sleep_df.columns:
@@ -3208,30 +2956,30 @@ def render_sleep_tab(sleep_df: pd.DataFrame) -> None:
                 st.info("Ingen andningsfrekvens loggad ännu.")
 
         st.markdown('<div class="section-title">📋 Sömnhistorik</div>', unsafe_allow_html=True)
-        hist_cols = [
-            c
-            for c in (
-                "sleep_date",
-                "total_hours",
-                "deep_hours",
-                "rem_hours",
-                "core_hours",
-                "sleep_score",
-                "resting_hr",
-                "respiratory_rate",
+        hist_rows: List[Dict[str, Any]] = []
+        for _, row in df.iterrows():
+            tot_h = safe_float(row.get("total_hours"))
+            deep_h = safe_float(row.get("deep_hours"))
+            rem_h = safe_float(row.get("rem_hours"))
+            core_h = safe_float(row.get("core_hours"))
+            s_score = safe_int(row.get("sleep_score"))
+            if s_score is None and tot_h is not None and tot_h > 0:
+                s_score = max(0, min(100, int(round((tot_h / 8.0) * 100))))
+            rhr_v = safe_float(row.get("resting_hr"))
+            resp_v = safe_float(row.get("respiratory_rate"))
+            hist_rows.append(
+                {
+                    "Datum": str(row.get("sleep_date") or "")[:10],
+                    "Total": f"{tot_h:.1f} h" if tot_h is not None else "–",
+                    "Djup": f"{deep_h:.1f} h" if deep_h is not None else "–",
+                    "REM": f"{rem_h:.1f} h" if rem_h is not None else "–",
+                    "Bas": f"{core_h:.1f} h" if core_h is not None else "–",
+                    "Poäng": f"{s_score}/100" if s_score is not None else "–",
+                    "Vilopuls": f"{int(round(rhr_v))} bpm" if rhr_v is not None else "–",
+                    "Andning": f"{resp_v:.1f} /min" if resp_v is not None else "–",
+                }
             )
-            if c in df.columns
-        ]
-        st.dataframe(df[hist_cols].rename(columns={
-            "sleep_date": "Datum",
-            "total_hours": "Total (h)",
-            "deep_hours": "Djup (h)",
-            "rem_hours": "REM (h)",
-            "core_hours": "Bas (h)",
-            "sleep_score": "Poäng",
-            "resting_hr": "Vilopuls",
-            "respiratory_rate": "Andning",
-        }), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(hist_rows), use_container_width=True, hide_index=True)
     else:
         st.info("Ingen sömndata i Supabase ännu. Synka via Apple Hälsa-genvägen eller registrera manuellt nedan.")
 
@@ -3375,8 +3123,13 @@ def render_profile_goals_coach_tab(
     goals_df: pd.DataFrame,
 ) -> None:
     """Rendera Flik 5: Du, Mål & AI-Coach."""
+    st.markdown(
+        '<div class="apple-large-title">Du &amp; AI-Coach</div>'
+        '<div class="apple-subtitle">Personlig coach, mål, kroppsdata &amp; Apple Hälsa-synk</div>',
+        unsafe_allow_html=True,
+    )
     supabase = init_supabase()
-    col_left, col_right = st.columns([1.05, 1.15])
+    col_right, col_left = st.columns([1.15, 1.05])
 
     with col_left:
         st.markdown('<div class="section-title">🎯 Målhanterare</div>', unsafe_allow_html=True)
@@ -3465,6 +3218,24 @@ def render_profile_goals_coach_tab(
             )
             st.markdown(f'<div class="kpi-grid-3">{body_cards}</div>', unsafe_allow_html=True)
 
+            if len(b_sorted) >= 2:
+                w_df = b_sorted.copy()
+                w_df["dt"] = pd.to_datetime(w_df["measured_date"], errors="coerce")
+                w_df["weight_num"] = pd.to_numeric(w_df["weight_kg"], errors="coerce")
+                w_df = w_df.dropna(subset=["dt", "weight_num"]).sort_values("dt", ascending=True)
+                if len(w_df) >= 2:
+                    w_df["Datum"] = w_df["dt"].dt.strftime("%d %b")
+                    w_chart = (
+                        alt.Chart(w_df)
+                        .mark_line(point=True, color=APPLE_BLUE, strokeWidth=2.5)
+                        .encode(
+                            x=alt.X("Datum:N", sort=list(w_df["Datum"]), title="Datum"),
+                            y=alt.Y("weight_num:Q", title="Vikt (kg)", scale=alt.Scale(zero=False)),
+                            tooltip=["Datum", alt.Tooltip("weight_num:Q", format=".1f", title="kg")],
+                        )
+                    )
+                    st.altair_chart(style_altair_dark(w_chart, height=190), use_container_width=True)
+
         st.markdown(
             f"""
             <div class="apple-card" style="border-left: 4px solid {APPLE_BLUE};">
@@ -3478,6 +3249,18 @@ def render_profile_goals_coach_tab(
             unsafe_allow_html=True,
         )
         render_apple_health_zip_importer(key_suffix="profile", expanded=False)
+        with st.expander("📲 Apple Genvägar & varför träningspass gav felmeddelande", expanded=False):
+            st.markdown(
+                """
+                **Vad Apple Genvägar tillåter automatiskt:**
+                - Inbyggda blocket **Sök efter hälsoprov** kan läsa **Steg, Aktiv energi, Vilopuls, HRV, Andningsfrekvens, Sömnanalys, Vikt** och **Gång- + löpdistans**.
+                - Apple har **inget** inbyggt genvägsblock för att exportera färdiga träningspass (`HKWorkout`) — därför ger Genvägar ett felmeddelande om man ber den hämta hela träningspass.
+
+                **Två gratis sätt att få in ALL data:**
+                1. **All historik + GPS + splits:** Exportera i *Apple Hälsa → Profilbild → Exportera all hälsodata* och ladda upp `export.zip` ovan.
+                2. **Dagliga träningspass automatiskt (gratis):** Installera gratisappen **Actions** (av Sindre Sorhus) på App Store — den lägger till blocket *Get Workouts* i iPhone Genvägar som kan posta till `sync_workout`.
+                """
+            )
 
         with st.form("body_form"):
             bf1, bf2, bf3 = st.columns(3)
@@ -3505,76 +3288,97 @@ def render_profile_goals_coach_tab(
                         st.error(f"Kunde inte spara kroppsdata: {exc}")
 
     with col_right:
-        st.markdown('<div class="section-title">🤖 AI-Coach (Groq · Llama 3.3 70B)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">🤖 AI-Coach (Groq)</div>', unsafe_allow_html=True)
         groq_key = get_secret("GROQ_API_KEY")
         if not groq_key:
             st.warning("Lägg till `GROQ_API_KEY` i Streamlit Secrets för att aktivera AI-coachen.")
-            return
+        else:
+            if "coach_messages" not in st.session_state:
+                st.session_state["coach_messages"] = [
+                    {
+                        "role": "assistant",
+                        "content": (
+                            "Hej! Jag har läst in din senaste data från Supabase (sömn, löpning, "
+                            "muskelåterhämtning, steg och mål). Vad vill du fokusera på idag?"
+                        ),
+                    }
+                ]
 
-        if "coach_messages" not in st.session_state:
-            st.session_state["coach_messages"] = [
-                {
-                    "role": "assistant",
-                    "content": (
-                        "Hej! Jag har läst in din senaste data från Supabase (sömn, löpning, "
-                        "muskelåterhämtning, steg och mål). Vad vill du fokusera på idag?"
-                    ),
-                }
-            ]
+            q1, q2, q3 = st.columns(3)
+            quick_prompt: Optional[str] = None
+            with q1:
+                if st.button("Vad ska jag träna idag?", use_container_width=True):
+                    quick_prompt = "Baserat på min muskelåterhämtning, sömn och senaste löppass — vad bör jag träna idag?"
+            with q2:
+                if st.button("Analysera min sömn", use_container_width=True):
+                    quick_prompt = "Analysera min sömndata och återhämtning den senaste veckan och ge 3 konkreta tips."
+            with q3:
+                if st.button("Rensa chatt", use_container_width=True):
+                    st.session_state["coach_messages"] = st.session_state["coach_messages"][:1]
+                    st.rerun()
 
-        q1, q2, q3 = st.columns(3)
-        quick_prompt: Optional[str] = None
-        with q1:
-            if st.button("Vad ska jag träna idag?", use_container_width=True):
-                quick_prompt = "Baserat på min muskelåterhämtning, sömn och senaste löppass — vad bör jag träna idag?"
-        with q2:
-            if st.button("Analysera min sömn", use_container_width=True):
-                quick_prompt = "Analysera min sömndata och återhämtning den senaste veckan och ge 3 konkreta tips."
-        with q3:
-            if st.button("Rensa chatt", use_container_width=True):
-                st.session_state["coach_messages"] = st.session_state["coach_messages"][:1]
-                st.rerun()
-
-        chat_box = st.container(height=420)
-        with chat_box:
-            for msg in st.session_state["coach_messages"]:
-                with st.chat_message(msg["role"]):
-                    st.markdown(msg["content"])
-
-        user_prompt = st.chat_input("Fråga din AI-coach om träning, återhämtning eller mål...")
-        final_prompt = quick_prompt or user_prompt
-
-        if final_prompt:
-            st.session_state["coach_messages"].append({"role": "user", "content": final_prompt})
+            chat_box = st.container(height=420)
             with chat_box:
-                with st.chat_message("user"):
-                    st.markdown(final_prompt)
+                for msg in st.session_state["coach_messages"]:
+                    with st.chat_message(msg["role"]):
+                        st.markdown(msg["content"])
 
-                with st.chat_message("assistant"):
-                    with st.spinner("Analyserar din träningsdata..."):
-                        try:
-                            system_prompt = build_coach_system_prompt(
-                                workouts_df, strength_df, sleep_df, recovery_df, body_df, goals_df
-                            )
-                            client = OpenAI(
-                                api_key=groq_key,
-                                base_url="https://api.groq.com/openai/v1",
-                            )
-                            api_messages = [{"role": "system", "content": system_prompt}] + [
-                                {"role": m["role"], "content": m["content"]}
-                                for m in st.session_state["coach_messages"][-12:]
-                            ]
-                            completion = client.chat.completions.create(
-                                model="llama-3.3-70b-versatile",
-                                messages=api_messages,
-                                temperature=0.6,
-                                max_tokens=900,
-                            )
-                            reply = completion.choices[0].message.content or "Inget svar från modellen."
-                        except Exception as exc:
-                            reply = f"Kunde inte kontakta Groq API: {exc}"
-                        st.markdown(reply)
-            st.session_state["coach_messages"].append({"role": "assistant", "content": reply})
+            user_prompt = st.chat_input("Fråga din AI-coach om träning, återhämtning eller mål...")
+            final_prompt = quick_prompt or user_prompt
+
+            if final_prompt:
+                st.session_state["coach_messages"].append({"role": "user", "content": final_prompt})
+                with chat_box:
+                    with st.chat_message("user"):
+                        st.markdown(final_prompt)
+
+                    with st.chat_message("assistant"):
+                        with st.spinner("Analyserar din träningsdata..."):
+                            reply = ""
+                            last_err: Optional[Exception] = None
+                            try:
+                                system_prompt = build_coach_system_prompt(
+                                    workouts_df, strength_df, sleep_df, recovery_df, body_df, goals_df
+                                )
+                                client = OpenAI(
+                                    api_key=groq_key,
+                                    base_url="https://api.groq.com/openai/v1",
+                                )
+                                api_messages = [{"role": "system", "content": system_prompt}] + [
+                                    {"role": m["role"], "content": m["content"]}
+                                    for m in st.session_state["coach_messages"][-12:]
+                                ]
+                                candidate_models = [
+                                    "openai/gpt-oss-120b",
+                                    "qwen/qwen3.8-27b",
+                                    "llama-3.3-70b-versatile",
+                                    "openai/gpt-oss-20b",
+                                ]
+                                for model_id in candidate_models:
+                                    try:
+                                        kwargs: Dict[str, Any] = {
+                                            "model": model_id,
+                                            "messages": api_messages,
+                                            "temperature": 0.6,
+                                            "max_tokens": 1000,
+                                        }
+                                        if "gpt-oss" in model_id:
+                                            kwargs["extra_body"] = {"reasoning_effort": "low"}
+                                        completion = client.chat.completions.create(**kwargs)
+                                        content_txt = (completion.choices[0].message.content or "").strip()
+                                        if content_txt:
+                                            reply = content_txt
+                                            break
+                                    except Exception as m_exc:
+                                        last_err = m_exc
+                                        continue
+                                if not reply:
+                                    reply = f"Kunde inte få svar från Groq API: {last_err or 'Tomt svar från modellen.'}"
+                            except Exception as exc:
+                                reply = f"Kunde inte kontakta Groq API: {exc}"
+                            st.markdown(reply)
+                st.session_state["coach_messages"].append({"role": "assistant", "content": reply})
+                st.rerun()
 
 
 # =============================================================================
@@ -3583,34 +3387,60 @@ def render_profile_goals_coach_tab(
 def extract_best_efforts_pr(workouts_df: pd.DataFrame) -> Dict[str, Dict[str, Any]]:
     """Hitta snabbaste registrerade tid för varje standarddistans across all runs."""
     prs: Dict[str, Dict[str, Any]] = {}
-    if workouts_df.empty or "best_efforts" not in workouts_df.columns:
+    if workouts_df.empty:
         return prs
 
+    target_meters: Dict[str, float] = {
+        "400 m": 400.0,
+        "1 km": 1000.0,
+        "5 km": 5000.0,
+        "10 km": 10000.0,
+        "15 km": 15000.0,
+        "20 km": 20000.0,
+        "Halvmaraton": 21097.5,
+    }
+
     for _, run in workouts_df.iterrows():
-        efforts = parse_json_field(run.get("best_efforts"), [])
-        if not isinstance(efforts, list):
-            continue
         run_date = str(run.get("start_date") or "")[:10]
         run_name = run.get("name") or "Löppass"
+        sport_raw = str(run.get("sport_type") or run.get("type") or "").strip().lower()
+        is_run = (not sport_raw) or any(k in sport_raw for k in ("run", "löp", "jog"))
 
-        for eff in efforts:
-            if not isinstance(eff, dict):
-                continue
-            raw_name = str(eff.get("name") or "").strip().lower()
-            elapsed = safe_int(eff.get("elapsed_time"))
-            if elapsed is None or elapsed <= 0:
-                continue
+        efforts = parse_json_field(run.get("best_efforts"), []) if "best_efforts" in workouts_df.columns else []
+        if isinstance(efforts, list):
+            for eff in efforts:
+                if not isinstance(eff, dict):
+                    continue
+                raw_name = str(eff.get("name") or "").strip().lower()
+                elapsed = safe_int(eff.get("elapsed_time"))
+                if elapsed is None or elapsed <= 0:
+                    continue
 
-            for display_label, aliases in PR_DISTANCES:
-                if raw_name in aliases:
-                    current = prs.get(display_label)
-                    if current is None or elapsed < current["elapsed_time"]:
-                        prs[display_label] = {
-                            "elapsed_time": elapsed,
-                            "date": run_date,
-                            "run_name": run_name,
-                        }
-                    break
+                for display_label, aliases in PR_DISTANCES:
+                    if raw_name in aliases:
+                        current = prs.get(display_label)
+                        if current is None or elapsed < current["elapsed_time"]:
+                            prs[display_label] = {
+                                "elapsed_time": elapsed,
+                                "date": run_date,
+                                "run_name": run_name,
+                            }
+                        break
+
+        if is_run:
+            dist_m = safe_float(run.get("distance_m")) or 0.0
+            run_sec = safe_int(run.get("moving_time_s")) or safe_int(run.get("elapsed_time_s")) or 0
+            if dist_m >= 400.0 and run_sec > 0 and (run_sec / (dist_m / 1000.0)) >= 120.0:
+                for display_label, tgt_m in target_meters.items():
+                    if dist_m >= tgt_m:
+                        est_sec = int(round(run_sec * (tgt_m / dist_m)))
+                        current = prs.get(display_label)
+                        if current is None or est_sec < current["elapsed_time"]:
+                            prs[display_label] = {
+                                "elapsed_time": est_sec,
+                                "date": run_date,
+                                "run_name": run_name,
+                            }
     return prs
 
 
@@ -3786,6 +3616,11 @@ def render_race_predictor(workouts_df: pd.DataFrame) -> None:
 
 def render_statistics_tab(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) -> None:
     """Rendera Flik 6: Strava-profilstatistik (Pulszoner, PR, Prediktor, Heatmap & CSV)."""
+    st.markdown(
+        '<div class="apple-large-title">Statistik</div>'
+        '<div class="apple-subtitle">Personbästa, träningszoner &amp; årsöversikt</div>',
+        unsafe_allow_html=True,
+    )
     render_yearly_heatmap(workouts_df, strength_df)
     render_csv_export(workouts_df, strength_df)
     render_race_predictor(workouts_df)
@@ -3813,7 +3648,7 @@ def render_statistics_tab(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) 
         )
     with tz2:
         obs_max = pd.to_numeric(df.get("max_heartrate"), errors="coerce").max()
-        default_max_hr = int(obs_max) if pd.notna(obs_max) and obs_max >= 150 else 192
+        default_max_hr = max(192, int(obs_max)) if pd.notna(obs_max) else 192
         user_max_hr = st.number_input("Maxpuls (bpm)", min_value=140, max_value=230, value=default_max_hr, step=1, key="tz_max_hr")
 
     days_map = {"7D": 7, "1M": 30, "3M": 90, "1ÅR": 365}
