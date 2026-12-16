@@ -44,11 +44,16 @@ MUSCLE_GROUPS = [
     "Främre axlar",
     "Sidoaxlar",
     "Bakre axlar",
-    "Triceps",
+    "Traps",
     "Rygg",
     "Biceps",
-    "Ben/Glutes",
+    "Triceps",
+    "Underarmar",
     "Core",
+    "Glutes",
+    "Framsida lår",
+    "Baksida lår",
+    "Vader",
 ]
 
 STRENGTH_TEMPLATES: Dict[str, Dict[str, Any]] = {
@@ -57,20 +62,20 @@ STRENGTH_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "exercises": ["Bänkpress", "Lutande hantelpress", "Militärpress", "Sidolyft", "Triceps pushdown", "Dips"],
     },
     "Rygg, biceps, axlar": {
-        "muscles": ["Rygg", "Biceps", "Bakre axlar", "Sidoaxlar"],
-        "exercises": ["Marklyft", "Latsdrag", "Skivstångsrodd", "Face pulls", "Skivstångscurl", "Hammercurl"],
+        "muscles": ["Rygg", "Traps", "Bakre axlar", "Sidoaxlar", "Biceps", "Underarmar"],
+        "exercises": ["Marklyft", "Latsdrag", "Skivstångsrodd", "Shrugs", "Face pulls", "Skivstångscurl", "Hammercurl"],
     },
     "Armar": {
-        "muscles": ["Biceps", "Triceps"],
-        "exercises": ["Skivstångscurl", "Hantelcurl", "Hammercurl", "Triceps pushdown", "Skullcrushers", "Dips"],
+        "muscles": ["Biceps", "Triceps", "Underarmar"],
+        "exercises": ["Skivstångscurl", "Hantelcurl", "Hammercurl", "Triceps pushdown", "Skullcrushers", "Underarmscurl"],
     },
     "Axlar": {
-        "muscles": ["Främre axlar", "Sidoaxlar", "Bakre axlar"],
-        "exercises": ["Militärpress", "Hantelpress axlar", "Sidolyft", "Omvända flyes", "Face pulls"],
+        "muscles": ["Främre axlar", "Sidoaxlar", "Bakre axlar", "Traps"],
+        "exercises": ["Militärpress", "Hantelpress axlar", "Sidolyft", "Omvända flyes", "Face pulls", "Shrugs"],
     },
     "Benpass": {
-        "muscles": ["Ben/Glutes", "Core"],
-        "exercises": ["Knäböj", "Rumänska marklyft", "Benpress", "Utfall", "Bencurl", "Plankan"],
+        "muscles": ["Glutes", "Framsida lår", "Baksida lår", "Vader", "Core"],
+        "exercises": ["Knäböj", "Rumänska marklyft", "Benpress", "Utfall", "Bencurl", "Vadpress", "Plankan"],
     },
     "Eget anpassat pass": {
         "muscles": ["Core"],
@@ -917,11 +922,11 @@ def _assign_inferred_strength_muscles(strength_df: pd.DataFrame) -> List[Tuple[d
             density_5d = sum(1 for prev_d in unlabelled_dates if 0 < (w_date - prev_d).days <= 5)
             unlabelled_dates.append(w_date)
             if density_5d >= 3 or (unlabelled_idx % 5 == 4):
-                assigned = ["Ben/Glutes", "Core"]
+                assigned = ["Glutes", "Framsida lår", "Baksida lår", "Vader", "Core"]
             elif unlabelled_idx % 2 == 0:
                 assigned = ["Bröst", "Triceps", "Främre axlar", "Sidoaxlar"]
             else:
-                assigned = ["Rygg", "Biceps", "Bakre axlar", "Sidoaxlar"]
+                assigned = ["Rygg", "Traps", "Biceps", "Bakre axlar", "Sidoaxlar", "Underarmar"]
                 if pull_count % 2 == 1:
                     assigned.append("Core")
                 pull_count += 1
@@ -932,6 +937,8 @@ def _assign_inferred_strength_muscles(strength_df: pd.DataFrame) -> List[Tuple[d
             for grp in raw_groups:
                 if grp == "Axlar":
                     expanded.extend(["Främre axlar", "Sidoaxlar", "Bakre axlar"])
+                elif grp == "Ben/Glutes":
+                    expanded.extend(["Glutes", "Framsida lår", "Baksida lår", "Vader"])
                 elif grp in MUSCLE_GROUPS:
                     expanded.append(grp)
             if not expanded:
@@ -1007,18 +1014,29 @@ def compute_muscle_recovery(
     strength_df: pd.DataFrame,
     workouts_df: Optional[pd.DataFrame] = None,
 ) -> Dict[str, Dict[str, Any]]:
-    """Beräkna evidensbaserad återhämtningsstatus (9 muskler + löpning/RBE på benen)."""
+    """Beräkna evidensbaserad återhämtningsstatus (14 muskler + löpning/RBE på benen)."""
     today = date.today()
     base_hours: Dict[str, float] = {
         "Bröst": 60.0,
         "Främre axlar": 48.0,
         "Sidoaxlar": 48.0,
         "Bakre axlar": 48.0,
-        "Triceps": 48.0,
+        "Traps": 48.0,
         "Rygg": 60.0,
         "Biceps": 48.0,
-        "Ben/Glutes": 72.0,
+        "Triceps": 48.0,
+        "Underarmar": 36.0,
         "Core": 36.0,
+        "Glutes": 66.0,
+        "Framsida lår": 72.0,
+        "Baksida lår": 72.0,
+        "Vader": 60.0,
+    }
+    run_leg_factors: Dict[str, float] = {
+        "Vader": 1.08,
+        "Framsida lår": 1.05,
+        "Baksida lår": 0.95,
+        "Glutes": 0.80,
     }
     sessions = _assign_inferred_strength_muscles(strength_df)
     cutoff_28 = today - timedelta(days=28)
@@ -1051,10 +1069,18 @@ def compute_muscle_recovery(
             pct = min(100, int(round((hrs_ago / target_h) * 100.0)))
             detail = "Idag" if days_ago == 0 else ("Igår" if days_ago == 1 else f"{days_ago} d sedan")
 
-        if muscle == "Ben/Glutes" and rbe_run["recent_runs"]:
-            worst_run = min(rbe_run["recent_runs"], key=lambda x: x["pct"])
-            if worst_run["pct"] < pct or dt_val is None:
-                pct = worst_run["pct"]
+        if muscle in run_leg_factors and rbe_run["recent_runs"]:
+            factor = run_leg_factors[muscle]
+            scored_runs = [
+                (
+                    min(100, int(round((r["hours_ago"] / max(1.0, r["rec_h"] * factor)) * 100.0))),
+                    r,
+                )
+                for r in rbe_run["recent_runs"]
+            ]
+            adj_run_pct, worst_run = min(scored_runs, key=lambda pair: pair[0])
+            if adj_run_pct < pct or dt_val is None:
+                pct = adj_run_pct
                 r_days = max(0, (today - worst_run["date"]).days)
                 r_when = "idag" if r_days == 0 else ("igår" if r_days == 1 else f"{r_days}d sedan")
                 detail = f"Löpning {worst_run['km']} km ({r_when})"
@@ -3412,66 +3438,442 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mob
                 st.rerun()
 
 
+def _svg_muscle_group(
+    muscle_name: str,
+    info: Dict[str, Any],
+    paths_html: List[str],
+    extra_lines: Optional[List[str]] = None,
+) -> str:
+    """Bygg klick-/hover-vänlig SVG-grupp med återhämtningsfärg för en muskelgrupp."""
+    color = info["color"]
+    title = esc(f"{muscle_name}: {info['pct']}% ({info['label']})")
+    body = [
+        f'<g data-muscle="{esc(muscle_name)}" fill="{color}" fill-opacity="0.88" '
+        f'stroke="#121216" stroke-width="1.25" stroke-linejoin="round">',
+        f'<title>{title}</title>',
+    ]
+    body.extend(paths_html)
+    if extra_lines:
+        body.extend(extra_lines)
+    body.append("</g>")
+    return "".join(body)
+
+
 def render_anatomical_muscle_svg(recovery_map: Dict[str, Dict[str, Any]]) -> None:
-    """Rendera anatomisk muskelkarta med separata främre, sido- & bakre axlar."""
-    c_brost = recovery_map["Bröst"]["color"]
-    c_framre = recovery_map["Främre axlar"]["color"]
-    c_sido = recovery_map["Sidoaxlar"]["color"]
-    c_bakre = recovery_map["Bakre axlar"]["color"]
-    c_triceps = recovery_map["Triceps"]["color"]
-    c_rygg = recovery_map["Rygg"]["color"]
-    c_biceps = recovery_map["Biceps"]["color"]
-    c_ben = recovery_map["Ben/Glutes"]["color"]
-    c_core = recovery_map["Core"]["color"]
+    """Rendera atletisk anatomisk muskelkarta (fram & bak) för alla 14 muskelgrupper."""
+    fx, bx = 110.0, 330.0
+
+    def pt(cx: float, s: int, dx: float, y: float) -> str:
+        return f"{round(cx + s * dx, 1)},{round(y, 1)}"
+
+    def poly(cx: float, pts: List[Tuple[float, float]]) -> List[str]:
+        out: List[str] = []
+        for s in (-1, 1):
+            coords = " ".join(pt(cx, s, dx, y) for dx, y in pts)
+            out.append(f'<polygon points="{coords}"/>')
+        return out
+
+    def mir(cx: float, builder: Any) -> List[str]:
+        return [f'<path d="{builder(cx, s)}"/>' for s in (-1, 1)]
+
+    def neutral_silhouette(cx: float, is_back: bool) -> str:
+        # Neutral strukturell kontur (huvud, nacke, armar, händer, knän, fötter)
+        head = (
+            f'<path d="M {cx-14},48 C {cx-15},34 {cx-8},27 {cx},27 '
+            f'C {cx+8},27 {cx+15},34 {cx+14},48 L {cx+12},62 '
+            f'C {cx+9},70 {cx+4},73 {cx},73 C {cx-4},73 {cx-9},70 {cx-12},62 Z" '
+            f'fill="#2a2a33" stroke="#52525e" stroke-width="1.2"/>'
+        )
+        if is_back:
+            hair = (
+                f'<path d="M {cx-14},49 C {cx-15},34 {cx-8},27 {cx},27 '
+                f'C {cx+8},27 {cx+15},34 {cx+14},49 L {cx+10},60 '
+                f'C {cx+5},63 {cx-5},63 {cx-10},60 Z" fill="#3f3f4a" stroke="none"/>'
+            )
+        else:
+            hair = (
+                f'<path d="M {cx-14},46 C {cx-15},34 {cx-8},27 {cx},27 '
+                f'C {cx+8},27 {cx+15},34 {cx+14},46 C {cx+11},38 {cx+6},35 {cx},35 '
+                f'C {cx-6},35 {cx-11},38 {cx-14},46 Z" fill="#3f3f4a" stroke="none"/>'
+            )
+        body_frame = (
+            f'<path d="M {cx-11},71 L {cx+11},71 L {cx+13},87 L {cx+34},90 '
+            f'L {cx+56},96 L {cx+66},158 L {cx+85},213 L {cx+75},215 '
+            f'L {cx+54},162 L {cx+43},120 L {cx+35},126 L {cx+31},184 '
+            f'L {cx+36},235 L {cx+32},298 L {cx+29},319 L {cx+29},354 L {cx+20},393 '
+            f'L {cx+13},393 L {cx+8},324 L {cx+4},232 L {cx},206 L {cx-4},232 '
+            f'L {cx-8},324 L {cx-13},393 L {cx-20},393 L {cx-29},354 L {cx-29},319 '
+            f'L {cx-32},298 L {cx-36},235 L {cx-31},184 L {cx-35},126 L {cx-43},120 '
+            f'L {cx-54},162 L {cx-75},215 L {cx-85},213 L {cx-66},158 L {cx-56},96 '
+            f'L {cx-34},90 L {cx-13},87 Z" '
+            f'fill="#222229" stroke="#3f3f4a" stroke-width="1.2" stroke-linejoin="round"/>'
+        )
+        hands_and_feet = "".join(
+            [
+                # Händer med fingrar
+                f'<path d="M {pt(cx, s, 75, 215)} L {pt(cx, s, 85, 213)} L {pt(cx, s, 91, 224)} '
+                f'L {pt(cx, s, 98, 236)} L {pt(cx, s, 95, 238)} L {pt(cx, s, 90, 229)} '
+                f'L {pt(cx, s, 94, 244)} L {pt(cx, s, 91, 245)} L {pt(cx, s, 86, 232)} '
+                f'L {pt(cx, s, 88, 246)} L {pt(cx, s, 85, 246)} L {pt(cx, s, 82, 233)} '
+                f'L {pt(cx, s, 81, 244)} L {pt(cx, s, 78, 244)} L {pt(cx, s, 77, 231)} '
+                f'L {pt(cx, s, 71, 236)} L {pt(cx, s, 69, 233)} L {pt(cx, s, 74, 224)} Z" '
+                f'fill="#2a2a33" stroke="#52525e" stroke-width="1" stroke-linejoin="round"/>'
+                for s in (-1, 1)
+            ]
+            + [
+                # Anklar & fötter
+                f'<path d="M {pt(cx, s, 12, 392)} L {pt(cx, s, 21, 392)} L {pt(cx, s, 24, 405)} '
+                f'Q {pt(cx, s, 28, 412)} {pt(cx, s, 23, 414)} L {pt(cx, s, 10, 413)} '
+                f'Q {pt(cx, s, 7, 409)} {pt(cx, s, 12, 399)} Z" '
+                f'fill="#2a2a33" stroke="#52525e" stroke-width="1"/>'
+                for s in (-1, 1)
+            ]
+        )
+        joints = ""
+        if not is_back:
+            joints = "".join(
+                f'<ellipse cx="{round(cx + s * 19, 1)}" cy="306" rx="5.5" ry="6.5" '
+                f'fill="#2e2e38" stroke="#141418" stroke-width="1"/>'
+                for s in (-1, 1)
+            )
+        return head + hair + body_frame + hands_and_feet + joints
+
+    # Framsida muskelplattor (fx = 110)
+    front_traps = _svg_muscle_group(
+        "Traps",
+        recovery_map["Traps"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 10, 74)} Q {pt(c, s, 20, 84)} {pt(c, s, 32, 88)} "
+                f"L {pt(c, s, 24, 91)} Q {pt(c, s, 13, 89)} {pt(c, s, 8, 86)} Z"
+            ),
+        ),
+    )
+    front_lat_delts = _svg_muscle_group(
+        "Sidoaxlar",
+        recovery_map["Sidoaxlar"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 40, 89)} Q {pt(c, s, 54, 92)} {pt(c, s, 57, 107)} "
+                f"Q {pt(c, s, 54, 120)} {pt(c, s, 46, 118)} Q {pt(c, s, 45, 103)} {pt(c, s, 40, 89)} Z"
+            ),
+        ),
+    )
+    front_ant_delts = _svg_muscle_group(
+        "Främre axlar",
+        recovery_map["Främre axlar"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 31, 89)} Q {pt(c, s, 41, 89)} {pt(c, s, 45, 103)} "
+                f"Q {pt(c, s, 42, 117)} {pt(c, s, 34, 114)} Q {pt(c, s, 31, 102)} {pt(c, s, 31, 89)} Z"
+            ),
+        ),
+    )
+    front_chest = _svg_muscle_group(
+        "Bröst",
+        recovery_map["Bröst"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 2.5, 94)} Q {pt(c, s, 16, 90)} {pt(c, s, 31, 91)} "
+                f"Q {pt(c, s, 34, 104)} {pt(c, s, 33, 116)} "
+                f"Q {pt(c, s, 22, 125)} {pt(c, s, 5, 123)} "
+                f"Q {pt(c, s, 2, 116)} {pt(c, s, 2.5, 94)} Z"
+            ),
+        ),
+        extra_lines=[
+            f'<line x1="{round(fx + s * 6, 1)}" y1="108" x2="{round(fx + s * 28, 1)}" y2="103" '
+            f'stroke="#121216" stroke-width="0.9" stroke-opacity="0.35"/>'
+            for s in (-1, 1)
+        ],
+    )
+    front_biceps = _svg_muscle_group(
+        "Biceps",
+        recovery_map["Biceps"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 45, 119)} Q {pt(c, s, 53, 119)} {pt(c, s, 58, 125)} "
+                f"Q {pt(c, s, 63, 141)} {pt(c, s, 61, 158)} "
+                f"Q {pt(c, s, 54, 159)} {pt(c, s, 50, 150)} "
+                f"Q {pt(c, s, 46, 134)} {pt(c, s, 45, 119)} Z"
+            ),
+        ),
+    )
+    front_forearms = _svg_muscle_group(
+        "Underarmar",
+        recovery_map["Underarmar"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 54, 161)} Q {pt(c, s, 63, 160)} {pt(c, s, 68, 168)} "
+                f"Q {pt(c, s, 77, 188)} {pt(c, s, 83, 212)} L {pt(c, s, 76, 213)} "
+                f"Q {pt(c, s, 64, 192)} {pt(c, s, 54, 161)} Z"
+            ),
+        ),
+    )
+    front_core = _svg_muscle_group(
+        "Core",
+        recovery_map["Core"],
+        poly(fx, [(2.5, 126), (16, 128), (15.5, 142), (2.5, 142)])
+        + poly(fx, [(2.5, 144), (15.5, 144), (15, 158), (2.5, 158)])
+        + poly(fx, [(2.5, 160), (15, 160), (14, 174), (2.5, 174)])
+        + poly(fx, [(2.5, 176), (14, 176), (10, 197), (2.5, 199)])
+        + mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 18, 127)} L {pt(c, s, 30, 126)} "
+                f"Q {pt(c, s, 32, 150)} {pt(c, s, 29, 175)} "
+                f"L {pt(c, s, 16, 185)} L {pt(c, s, 17, 145)} Z"
+            ),
+        ),
+        extra_lines=[
+            f'<line x1="{round(fx + s * 19, 1)}" y1="{y}" x2="{round(fx + s * 29, 1)}" y2="{y + 5}" '
+            f'stroke="#121216" stroke-width="1" stroke-opacity="0.5"/>'
+            for s in (-1, 1)
+            for y in (138, 152, 166)
+        ],
+    )
+    front_quads = _svg_muscle_group(
+        "Framsida lår",
+        recovery_map["Framsida lår"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 14, 206)} Q {pt(c, s, 24, 207)} {pt(c, s, 27, 226)} "
+                f"Q {pt(c, s, 25, 268)} {pt(c, s, 20, 294)} "
+                f"Q {pt(c, s, 14, 286)} {pt(c, s, 12, 248)} Z"
+            ),
+        )
+        + mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 28, 204)} Q {pt(c, s, 36, 224)} {pt(c, s, 34, 260)} "
+                f"Q {pt(c, s, 31, 286)} {pt(c, s, 25, 298)} "
+                f"L {pt(c, s, 22, 292)} Q {pt(c, s, 27, 252)} {pt(c, s, 28, 204)} Z"
+            ),
+        )
+        + mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 5, 210)} Q {pt(c, s, 12, 214)} {pt(c, s, 13, 250)} "
+                f"Q {pt(c, s, 16, 282)} {pt(c, s, 13, 298)} "
+                f"L {pt(c, s, 7, 290)} Q {pt(c, s, 3, 252)} {pt(c, s, 5, 210)} Z"
+            ),
+        ),
+    )
+    front_calves = _svg_muscle_group(
+        "Vader",
+        recovery_map["Vader"],
+        mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 15, 321)} Q {pt(c, s, 25, 321)} {pt(c, s, 28, 343)} "
+                f"Q {pt(c, s, 26, 368)} {pt(c, s, 20, 390)} L {pt(c, s, 15, 390)} Z"
+            ),
+        )
+        + mir(
+            fx,
+            lambda c, s: (
+                f"M {pt(c, s, 8, 325)} L {pt(c, s, 14, 324)} "
+                f"L {pt(c, s, 14, 389)} L {pt(c, s, 10, 388)} "
+                f"Q {pt(c, s, 6, 355)} {pt(c, s, 8, 325)} Z"
+            ),
+        ),
+    )
+
+    # Baksida muskelplattor (bx = 330)
+    back_traps = _svg_muscle_group(
+        "Traps",
+        recovery_map["Traps"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 2, 72)} L {pt(c, s, 10, 72)} "
+                f"Q {pt(c, s, 18, 84)} {pt(c, s, 32, 90)} "
+                f"L {pt(c, s, 22, 113)} L {pt(c, s, 2.5, 135)} Z"
+            ),
+        ),
+    )
+    back_lat_delts = _svg_muscle_group(
+        "Sidoaxlar",
+        recovery_map["Sidoaxlar"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 42, 89)} Q {pt(c, s, 56, 93)} {pt(c, s, 58, 107)} "
+                f"Q {pt(c, s, 55, 120)} {pt(c, s, 47, 118)} Q {pt(c, s, 46, 103)} {pt(c, s, 42, 89)} Z"
+            ),
+        ),
+    )
+    back_post_delts = _svg_muscle_group(
+        "Bakre axlar",
+        recovery_map["Bakre axlar"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 33, 91)} Q {pt(c, s, 43, 91)} {pt(c, s, 47, 105)} "
+                f"Q {pt(c, s, 44, 116)} {pt(c, s, 35, 113)} Q {pt(c, s, 32, 102)} {pt(c, s, 33, 91)} Z"
+            ),
+        ),
+    )
+    back_rygg = _svg_muscle_group(
+        "Rygg",
+        recovery_map["Rygg"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 24, 114)} L {pt(c, s, 34, 112)} "
+                f"Q {pt(c, s, 37, 122)} {pt(c, s, 33, 132)} "
+                f"Q {pt(c, s, 18, 126)} {pt(c, s, 24, 114)} Z"
+            ),
+        )
+        + mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 3.5, 136)} L {pt(c, s, 23, 122)} "
+                f"Q {pt(c, s, 37, 128)} {pt(c, s, 34, 146)} "
+                f"Q {pt(c, s, 31, 166)} {pt(c, s, 22, 178)} "
+                f"L {pt(c, s, 3.5, 174)} Z"
+            ),
+        )
+        + mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 3, 166)} L {pt(c, s, 15, 170)} "
+                f"L {pt(c, s, 13, 186)} L {pt(c, s, 3, 186)} Z"
+            ),
+        ),
+    )
+    back_triceps = _svg_muscle_group(
+        "Triceps",
+        recovery_map["Triceps"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 46, 118)} Q {pt(c, s, 54, 122)} {pt(c, s, 56, 141)} "
+                f"L {pt(c, s, 57, 158)} Q {pt(c, s, 50, 155)} {pt(c, s, 47, 142)} Z"
+            ),
+        )
+        + mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 55, 119)} Q {pt(c, s, 64, 127)} {pt(c, s, 65, 145)} "
+                f"L {pt(c, s, 62, 158)} Q {pt(c, s, 57, 156)} {pt(c, s, 56, 138)} Z"
+            ),
+        ),
+    )
+    back_forearms = _svg_muscle_group(
+        "Underarmar",
+        recovery_map["Underarmar"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 54, 161)} Q {pt(c, s, 63, 160)} {pt(c, s, 68, 168)} "
+                f"Q {pt(c, s, 77, 188)} {pt(c, s, 83, 212)} L {pt(c, s, 76, 213)} "
+                f"Q {pt(c, s, 64, 192)} {pt(c, s, 54, 161)} Z"
+            ),
+        ),
+    )
+    back_glutes = _svg_muscle_group(
+        "Glutes",
+        recovery_map["Glutes"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 2.5, 191)} Q {pt(c, s, 19, 184)} {pt(c, s, 32, 194)} "
+                f"Q {pt(c, s, 36, 214)} {pt(c, s, 31, 231)} "
+                f"Q {pt(c, s, 17, 236)} {pt(c, s, 3, 228)} Z"
+            ),
+        ),
+        extra_lines=[
+            f'<path d="M {pt(bx, s, 10, 187)} Q {pt(bx, s, 22, 183)} {pt(bx, s, 31, 191)}" '
+            f'fill="none" stroke="#121216" stroke-width="1" stroke-opacity="0.5"/>'
+            for s in (-1, 1)
+        ],
+    )
+    back_hams = _svg_muscle_group(
+        "Baksida lår",
+        recovery_map["Baksida lår"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 20, 235)} Q {pt(c, s, 31, 232)} {pt(c, s, 34, 254)} "
+                f"Q {pt(c, s, 32, 282)} {pt(c, s, 27, 302)} L {pt(c, s, 20, 298)} Z"
+            ),
+        )
+        + mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 6, 232)} Q {pt(c, s, 17, 235)} {pt(c, s, 19, 266)} "
+                f"L {pt(c, s, 18, 298)} L {pt(c, s, 9, 299)} "
+                f"Q {pt(c, s, 5, 268)} {pt(c, s, 6, 232)} Z"
+            ),
+        ),
+    )
+    back_calves = _svg_muscle_group(
+        "Vader",
+        recovery_map["Vader"],
+        mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 8, 322)} Q {pt(c, s, 15, 318)} {pt(c, s, 17, 336)} "
+                f"Q {pt(c, s, 17, 355)} {pt(c, s, 12, 364)} "
+                f"Q {pt(c, s, 6, 352)} {pt(c, s, 8, 322)} Z"
+            ),
+        )
+        + mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 18, 320)} Q {pt(c, s, 27, 320)} {pt(c, s, 29, 340)} "
+                f"Q {pt(c, s, 27, 357)} {pt(c, s, 21, 364)} "
+                f"Q {pt(c, s, 17, 348)} {pt(c, s, 18, 320)} Z"
+            ),
+        )
+        + mir(
+            bx,
+            lambda c, s: (
+                f"M {pt(c, s, 10, 364)} L {pt(c, s, 24, 364)} "
+                f"L {pt(c, s, 19, 391)} L {pt(c, s, 13, 391)} Z"
+            ),
+        ),
+    )
 
     svg_parts = [
-        '<div class="apple-card" style="text-align:center; padding: 16px 12px;">',
-        f'<div style="display:flex; justify-content:center; gap:14px; font-size:0.74rem; color:{MUTED_TEXT}; margin-bottom:10px;">',
+        '<div class="apple-card" style="text-align:center; padding: 14px 10px;">',
+        f'<div style="display:flex; justify-content:center; flex-wrap:wrap; gap:12px; font-size:0.74rem; color:{MUTED_TEXT}; margin-bottom:8px;">',
         f'<span><span style="color:{APPLE_GREEN};">●</span> Redo (≥85%)</span>',
         f'<span><span style="color:{APPLE_YELLOW};">●</span> Återhämtar sig</span>',
         f'<span><span style="color:{APPLE_RED};">●</span> Behöver vila (&lt;50%)</span>',
         '</div>',
-        '<svg viewBox="0 0 360 315" style="width:100%; max-width:390px; height:auto;">',
-        '<text x="85" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">FRAMSIDA</text>',
-        '<circle cx="85" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>',
-        '<path d="M55 62 L115 62 L126 105 L112 108 L108 165 L62 165 L58 108 L44 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>',
-        f'<ellipse cx="42" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
-        f'<ellipse cx="128" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
-        f'<ellipse cx="52" cy="73" rx="6.5" ry="11" fill="{c_framre}" fill-opacity="0.85" stroke="{c_framre}" stroke-width="1.1"/>',
-        f'<ellipse cx="118" cy="73" rx="6.5" ry="11" fill="{c_framre}" fill-opacity="0.85" stroke="{c_framre}" stroke-width="1.1"/>',
-        f'<path d="M59 68 L83 71 L83 96 L61 93 Z" fill="{c_brost}" fill-opacity="0.78" stroke="{c_brost}" stroke-width="1.2"/>',
-        f'<path d="M111 68 L87 71 L87 96 L109 93 Z" fill="{c_brost}" fill-opacity="0.78" stroke="{c_brost}" stroke-width="1.2"/>',
-        f'<rect x="35" y="90" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.75" stroke="{c_biceps}" stroke-width="1.2"/>',
-        f'<rect x="123" y="90" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.75" stroke="{c_biceps}" stroke-width="1.2"/>',
-        '<rect x="32" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        '<rect x="128" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        f'<rect x="69" y="100" width="32" height="54" rx="6" fill="{c_core}" fill-opacity="0.75" stroke="{c_core}" stroke-width="1.2"/>',
-        '<line x1="85" y1="102" x2="85" y2="152" stroke="#141417" stroke-width="1.5"/>',
-        '<line x1="71" y1="118" x2="99" y2="118" stroke="#141417" stroke-width="1.5"/>',
-        '<line x1="71" y1="135" x2="99" y2="135" stroke="#141417" stroke-width="1.5"/>',
-        f'<path d="M62 167 L83 167 L81 236 L63 236 Z" fill="{c_ben}" fill-opacity="0.75" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<path d="M87 167 L108 167 L107 236 L89 236 Z" fill="{c_ben}" fill-opacity="0.75" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<rect x="64" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
-        f'<rect x="91" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
-        '<text x="275" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">BAKSIDA</text>',
-        '<circle cx="275" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>',
-        '<path d="M245 62 L305 62 L316 105 L302 108 L298 165 L252 165 L248 108 L234 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>',
-        f'<ellipse cx="232" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
-        f'<ellipse cx="318" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
-        f'<ellipse cx="242" cy="73" rx="6.5" ry="11" fill="{c_bakre}" fill-opacity="0.85" stroke="{c_bakre}" stroke-width="1.1"/>',
-        f'<ellipse cx="308" cy="73" rx="6.5" ry="11" fill="{c_bakre}" fill-opacity="0.85" stroke="{c_bakre}" stroke-width="1.1"/>',
-        f'<path d="M255 62 L295 62 L301 116 L275 138 L249 116 Z" fill="{c_rygg}" fill-opacity="0.78" stroke="{c_rygg}" stroke-width="1.2"/>',
-        f'<rect x="225" y="90" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.75" stroke="{c_triceps}" stroke-width="1.2"/>',
-        f'<rect x="313" y="90" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.75" stroke="{c_triceps}" stroke-width="1.2"/>',
-        '<rect x="222" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        '<rect x="318" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        f'<path d="M252 155 L298 155 L298 192 L252 192 Z" fill="{c_ben}" fill-opacity="0.78" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<path d="M253 195 L273 195 L271 236 L255 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<path d="M277 195 L297 195 L295 236 L279 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<rect x="255" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
-        f'<rect x="280" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
+        '<svg viewBox="0 0 440 426" style="width:100%; max-width:440px; height:auto;">',
+        '<text x="110" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700" letter-spacing="0.06em">FRAMSIDA</text>',
+        '<text x="330" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700" letter-spacing="0.06em">BAKSIDA</text>',
+        neutral_silhouette(fx, False),
+        front_traps,
+        front_lat_delts,
+        front_ant_delts,
+        front_chest,
+        front_biceps,
+        front_forearms,
+        front_core,
+        front_quads,
+        front_calves,
+        neutral_silhouette(bx, True),
+        back_traps,
+        back_lat_delts,
+        back_post_delts,
+        back_rygg,
+        back_triceps,
+        back_forearms,
+        back_glutes,
+        back_hams,
+        back_calves,
         '</svg>',
-        f'<div style="font-size:0.72rem; color:{MUTED_TEXT}; margin-top:4px;">Yttre axel = Sidoaxlar · Inre fram = Främre axlar · Inre bak = Bakre axlar</div>',
+        f'<div style="font-size:0.72rem; color:{MUTED_TEXT}; margin-top:4px;">14 muskelgrupper · Hovra över en muskel för exakt % · Framsida &amp; Baksida</div>',
         '</div>',
     ]
     st.markdown("".join(svg_parts), unsafe_allow_html=True)
@@ -3543,7 +3945,7 @@ def render_strength_tab(
     workouts_df: Optional[pd.DataFrame] = None,
     is_mobile: bool = True,
 ) -> None:
-    """Rendera Flik 3: Styrketräning, 9-muskels anatomi, vetenskaplig RBE & loggning."""
+    """Rendera Flik 3: Styrketräning, 14-muskels anatomi, vetenskaplig RBE & loggning."""
     st.markdown(
         '<div class="apple-large-title">Styrka</div>'
         '<div class="apple-subtitle">Muskelåterhämtning (styrka + löpning), 1RM &amp; loggning</div>',
@@ -3577,8 +3979,9 @@ def render_strength_tab(
                 f'<div style="font-size:0.71rem; color:{MUTED_TEXT}; margin-top:5px;">{esc(info["detail"])}</div>'
                 f'</div>'
             )
+        grid_cols = 2 if is_mobile else 3
         st.markdown(
-            f'<div class="kpi-grid-2" style="grid-template-columns: repeat(3, minmax(0, 1fr));">{"".join(chips_html)}</div>',
+            f'<div class="kpi-grid-2" style="grid-template-columns: repeat({grid_cols}, minmax(0, 1fr));">{"".join(chips_html)}</div>',
             unsafe_allow_html=True,
         )
 
@@ -3587,9 +3990,9 @@ def render_strength_tab(
             "\n".join(
                 [
                     f"- **Din aktuella löpvana (28 dagar):** `{rbe_run['runs_28d']}` löppass (`{rbe_run['km_28d']} km`) → **{rbe_run['rbe_label']}** (faktor `{rbe_run['rbe_factor']}×`).",
-                    "- **Automatiska styrkepass:** Apple Watch-pass utan angiven muskelgrupp alterneras automatiskt **Bröst/Triceps/Främre+Sidoaxlar** ⇄ **Rygg/Biceps/Bakre+Sidoaxlar**, med **Ben/Glutes & Core** vid täta pass.",
-                    "- **Löpningens effekt på benstyrka (*Khassetarash / Millet et al., J Sport Health Sci, PubMed PMC9189713*):** En van löpare utvecklar stark *Repeated Bout Effect* (RBE) så enskilda pass sliter mindre och benen återhämtar sig betydligt snabbare än efter ett längre träningsuppehåll (då samma pass kan ge 48–96 h neuromuskulär trötthet).",
-                    "- **Muskulär återhämtning efter styrka (*Genovesi et al. 2015; Barbosa et al. 2024*):** Stora flerledslyft och ben kräver ca **60–72 timmar** för full systemisk och lokal återhämtning, medelstora grupper **48 timmar** och Core **36 timmar** — justerat efter hur ofta du styrketränat de senaste 28 dagarna.",
+                    "- **Automatiska styrkepass:** Apple Watch-pass utan angiven muskelgrupp alterneras automatiskt **Bröst / Triceps / Främre+Sidoaxlar** ⇄ **Rygg / Traps / Biceps / Bakre+Sidoaxlar / Underarmar**, samt **Framsida & Baksida lår / Glutes / Vader / Core** vid täta pass.",
+                    "- **Löpningens effekt på benstyrka (*Khassetarash / Millet et al., J Sport Health Sci, PubMed PMC9189713*):** En van löpare utvecklar stark *Repeated Bout Effect* (RBE) så enskilda pass sliter mindre (fördelat mellan Vader, Framsida lår, Baksida lår och Glutes) än efter ett längre träningsuppehåll.",
+                    "- **Muskulär återhämtning efter styrka (*Genovesi et al. 2015; Barbosa et al. 2024*):** Stora flerledslyft och ben kräver ca **60–72 timmar** för full systemisk och lokal återhämtning, medelstora grupper **48 timmar** och Core/Underarmar **36 timmar** — justerat efter hur ofta du styrketränat de senaste 28 dagarna.",
                 ]
             )
         )
