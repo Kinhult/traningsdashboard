@@ -102,6 +102,10 @@ def inject_custom_css() -> None:
     st.markdown(
         f"""
         <style>
+        :root, html, body, .stApp {{
+            color-scheme: dark;
+            overflow-x: hidden;
+        }}
         #MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"] {{
             display: none !important;
         }}
@@ -121,6 +125,12 @@ def inject_custom_css() -> None:
             line-height: 1.1;
             color: #ffffff;
             margin: 2px 0 12px 0;
+        }}
+        .apple-subtitle {{
+            font-size: 0.88rem;
+            color: #8e8e93;
+            margin: -6px 0 14px 0;
+            line-height: 1.35;
         }}
         @media (max-width: 768px) {{
             .block-container {{
@@ -163,6 +173,7 @@ def inject_custom_css() -> None:
             font-weight: 800;
             line-height: 1.15;
             color: #ffffff;
+            font-variant-numeric: tabular-nums;
         }}
         .apple-card-sub {{
             font-size: 0.75rem;
@@ -183,6 +194,7 @@ def inject_custom_css() -> None:
             gap: 12px;
             padding: 12px 15px;
             border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+            font-variant-numeric: tabular-nums;
         }}
         .apple-list-row:last-child {{
             border-bottom: none;
@@ -216,6 +228,7 @@ def inject_custom_css() -> None:
             border-radius: 20px;
             padding: 16px;
             margin-bottom: 12px;
+            font-variant-numeric: tabular-nums;
         }}
         .cal-28-grid {{
             display: grid;
@@ -334,6 +347,7 @@ def inject_custom_css() -> None:
             gap: 8px;
             margin-bottom: 8px;
             font-size: 0.8rem;
+            font-variant-numeric: tabular-nums;
         }}
         .zone-track {{
             background: #2c2c2e;
@@ -374,6 +388,7 @@ def inject_custom_css() -> None:
             border-radius: 14px;
             padding: 12px 14px;
             margin-bottom: 8px;
+            font-variant-numeric: tabular-nums;
         }}
         .section-title {{
             font-size: 1.08rem;
@@ -382,11 +397,49 @@ def inject_custom_css() -> None:
             color: #ffffff;
             margin: 16px 0 8px 0;
         }}
+        div.stButton > button,
+        div.stFormSubmitButton > button {{
+            min-height: 44px !important;
+            border-radius: 14px !important;
+            font-weight: 600 !important;
+            transition: transform 0.14s ease, opacity 0.14s ease !important;
+        }}
+        div.stButton > button[kind="secondary"],
+        div.stFormSubmitButton > button[kind="secondary"] {{
+            background-color: #1c1c1e !important;
+            border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+            color: #ffffff !important;
+        }}
+        div.stButton > button:active,
+        div.stFormSubmitButton > button:active {{
+            transform: scale(0.98) !important;
+        }}
+        button:focus-visible,
+        input:focus-visible,
+        [role="tab"]:focus-visible {{
+            outline: 2px solid {STRAVA_ORANGE} !important;
+            outline-offset: 2px !important;
+        }}
+        [data-testid="stExpander"] {{
+            background-color: #1c1c1e !important;
+            border: 0.5px solid rgba(255, 255, 255, 0.09) !important;
+            border-radius: 18px !important;
+            overflow: hidden !important;
+            margin-bottom: 10px !important;
+        }}
+        div[role="radiogroup"][aria-orientation="horizontal"],
+        div[data-testid="stRadio"] > div[role="radiogroup"] {{
+            background-color: #1c1c1e;
+            border: 0.5px solid rgba(255, 255, 255, 0.09);
+            border-radius: 14px;
+            padding: 4px 8px;
+            gap: 6px;
+        }}
         button[kind="primary"] {{
             background-color: {STRAVA_ORANGE} !important;
             border-color: {STRAVA_ORANGE} !important;
             color: #ffffff !important;
-            border-radius: 12px !important;
+            border-radius: 14px !important;
             font-weight: 700 !important;
         }}
         /* --- FLOATING APPLE LIQUID GLASS BOTTOM DOCK --- */
@@ -426,6 +479,30 @@ def inject_custom_css() -> None:
                 width: min(calc(100vw - 20px), 420px) !important;
             }}
         }}
+        @media (max-width: 480px) {{
+            div[data-testid="stTabs"] [role="tablist"],
+            div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
+                bottom: max(50px, calc(30px + env(safe-area-inset-bottom, 20px))) !important;
+                width: min(calc(100vw - 16px), 374px) !important;
+            }}
+        }}
+        @media (prefers-reduced-transparency: reduce) {{
+            div[data-testid="stTabs"] [role="tablist"],
+            div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
+                background: #1c1c1e !important;
+                backdrop-filter: none !important;
+                -webkit-backdrop-filter: none !important;
+                border: 1px solid rgba(255, 255, 255, 0.28) !important;
+            }}
+        }}
+        @media (prefers-reduced-motion: reduce) {{
+            div[data-testid="stTabs"] button[role="tab"],
+            button[data-baseweb="tab"],
+            div.stButton > button,
+            div.stFormSubmitButton > button {{
+                transition: none !important;
+            }}
+        }}
         div[data-baseweb="tab-highlight"],
         div[data-baseweb="tab-border"],
         div[data-testid="stTabs"] [role="tablist"] > div:not([role="tab"]),
@@ -438,7 +515,7 @@ def inject_custom_css() -> None:
             border-radius: 26px !important;
             padding: 6px 2px !important;
             margin: 0 !important;
-            min-height: 46px !important;
+            min-height: 48px !important;
             height: auto !important;
             font-weight: 700 !important;
             font-size: 0.62rem !important;
@@ -3792,6 +3869,9 @@ def render_profile_goals_coach_tab(
             ]
         )
         st.markdown(f'<div class="kpi-grid-2">{sync_cards}</div>', unsafe_allow_html=True)
+        if st.button("⚡ Kontrollera ny synk nu", use_container_width=True, key="check_sync_now_btn"):
+            clear_data_cache()
+            st.rerun()
         workout_days_list = [it["days_ago"] for it in freshness if it["label"] in ("Löppass", "Styrka") and it["days_ago"] is not None]
         is_workouts_stale = (not workout_days_list) or min(workout_days_list) > 7
 
@@ -3817,13 +3897,15 @@ def render_profile_goals_coach_tab(
                     [
                         "**Databasen hanterar nu svenska enheter, datum & styrkepass automatiskt — du slipper formatering i Genvägar:**",
                         "- **All gammal historik + GPS-kartor:** Ladda upp `export.zip` från *Apple Hälsa → Profilbild → Exportera all hälsodata* i rutan ovan.",
-                        "- **Daglig hälsa (1 enda POST):** Skicka Steg, Aktiv energi, HRV, Vilopuls, Sömn & Vikt direkt (utan att konvertera `kJ`, `tim/min` eller `,`) till:",
-                        f"  - `{base_sb_url}/rest/v1/rpc/sync_daily`",
-                        "- **Alla träningspass (Actions `Sök Workout`):** Ta bort datumfiltret i Actions om du får felmeddelande (välj i stället *Sortera: Startdatum Senaste först*, *Begränsa: 5* och kör automatiseringen när iPhone är upplåst). Skicka direkt utan datumformatering till:",
-                        f"  - `{base_sb_url}/rest/v1/rpc/sync_workout` *(styrkepass hamnar automatiskt under 💪 Styrka, kondition under 🏃 Löpning)*",
+                        "- **Daglig hälsa (1 enda POST):** Skicka Steg, Aktiv energi, HRV, Vilopuls, Sömn & Vikt direkt (utan att konvertera `kJ`, `tim/min` eller `,`) med `?apikey=<din anon-nyckel>` till:",
                     ]
                 )
             )
+            st.code(f"{base_sb_url}/rest/v1/rpc/sync_daily", language=None)
+            st.markdown(
+                "- **Alla träningspass (Actions `Sök Workout`):** Ta bort datumfiltret i Actions om du får felmeddelande (välj *Sortera: Startdatum Senaste först*, *Begränsa: 5* och kör automatiseringen när iPhone är upplåst). Skicka direkt med `?apikey=<din anon-nyckel>` till *(styrkepass hamnar automatiskt under 💪 Styrka, kondition under 🏃 Löpning)*:"
+            )
+            st.code(f"{base_sb_url}/rest/v1/rpc/sync_workout", language=None)
 
         with st.form("body_form"):
             bf1, bf2, bf3 = st.columns(3)
@@ -3849,6 +3931,11 @@ def render_profile_goals_coach_tab(
                         st.rerun()
                     except Exception as exc:
                         st.error(f"Kunde inte spara kroppsdata: {exc}")
+
+        st.markdown('<div class="section-title">🔐 Konto</div>', unsafe_allow_html=True)
+        if st.button("🚪 Logga ut", use_container_width=True, key="profile_logout_btn"):
+            st.session_state["authenticated"] = False
+            st.rerun()
 
     with col_right:
         st.markdown('<div class="section-title">🤖 AI-Coach (Groq)</div>', unsafe_allow_html=True)
@@ -4308,7 +4395,7 @@ def main() -> None:
     if not check_authentication():
         return
 
-    h_left, h_mid, h_right = st.columns([4, 1, 1])
+    h_left, h_right = st.columns([4, 1.3])
     with h_left:
         st.markdown(
             "".join(
@@ -4326,13 +4413,9 @@ def main() -> None:
             ),
             unsafe_allow_html=True,
         )
-    with h_mid:
+    with h_right:
         if st.button("🔄 Uppdatera", use_container_width=True):
             clear_data_cache()
-            st.rerun()
-    with h_right:
-        if st.button("🚪 Logga ut", use_container_width=True):
-            st.session_state["authenticated"] = False
             st.rerun()
 
     if init_supabase() is None:
