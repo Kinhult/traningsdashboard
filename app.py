@@ -3811,22 +3811,16 @@ def render_profile_goals_coach_tab(
         )
         render_apple_health_zip_importer(key_suffix="profile", expanded=is_workouts_stale)
         base_sb_url = get_secret("SUPABASE_URL").rstrip("/") or "https://jtflphwokogvcrnejqja.supabase.co"
-        with st.expander("📲 Apple Genvägar & varför träningspass gav felmeddelande", expanded=is_workouts_stale):
+        with st.expander("📲 Apple Genvägar & Actions (Minimal iPhone-synk)", expanded=is_workouts_stale):
             st.markdown(
                 "\n".join(
                     [
-                        "**Varför träningspass inte kommit in efter augusti:**",
-                        "- Apples inbyggda genvägsblock **Sök efter hälsoprov** tillåter bara enkla hälsomått (**Steg, Aktiv energi, Vilopuls, HRV, Andningsfrekvens, Sömn, Vikt**). Apple har **inget** inbyggt block för färdiga träningspass (`HKWorkout`), så Genvägar gav ett felmeddelande när den bad om träningspass.",
-                        "- Om träningspass-steget ligger kvar i samma Genväg kan hela automatiseringen avbrytas innan den når `sync_recovery` och `sync_sleep`.",
-                        "",
-                        "**Så fixar du allt (100 % gratis):**",
-                        "1. **Få in ALLA missade pass från augusti tills idag:** Öppna **Apple Hälsa** → tryck på din profilbild → **Exportera all hälsodata** → ladda upp `export.zip` direkt i rutan ovan (eller `.json` om du använder *Health Auto Export*).",
-                        "2. **Automatisk synk varje dag framåt:**",
-                        "  - Ta bort träningspass-steget ur din befintliga morgon-genväg så att Steg, HRV & Sömn går igenom till:",
-                        f"    - `{base_sb_url}/rest/v1/rpc/sync_recovery`",
-                        f"    - `{base_sb_url}/rest/v1/rpc/sync_sleep` *(kom ihåg att hämta egenskapen **Varaktighet** för sömnproven)*",
-                        "  - För nya träningspass automatiskt (gratis): installera **Actions** (av Sindre Sorhus) på App Store och lägg till blocket **Find Workout** i en egen Genväg som gör `POST` mot:",
-                        f"    - `{base_sb_url}/rest/v1/rpc/sync_workout` *(med samma `?apikey=...`-queryparameter)*",
+                        "**Databasen hanterar nu svenska enheter, datum & styrkepass automatiskt — du slipper formatering i Genvägar:**",
+                        "- **All gammal historik + GPS-kartor:** Ladda upp `export.zip` från *Apple Hälsa → Profilbild → Exportera all hälsodata* i rutan ovan.",
+                        "- **Daglig hälsa (1 enda POST):** Skicka Steg, Aktiv energi, HRV, Vilopuls, Sömn & Vikt direkt (utan att konvertera `kJ`, `tim/min` eller `,`) till:",
+                        f"  - `{base_sb_url}/rest/v1/rpc/sync_daily`",
+                        "- **Alla träningspass (Actions `Sök Workout`):** Ta bort datumfiltret i Actions om du får felmeddelande (välj i stället *Sortera: Startdatum Senaste först*, *Begränsa: 5* och kör automatiseringen när iPhone är upplåst). Skicka direkt utan datumformatering till:",
+                        f"  - `{base_sb_url}/rest/v1/rpc/sync_workout` *(styrkepass hamnar automatiskt under 💪 Styrka, kondition under 🏃 Löpning)*",
                     ]
                 )
             )
