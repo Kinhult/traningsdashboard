@@ -510,13 +510,20 @@ def inject_custom_css() -> None:
         div[data-testid="stTabs"] [data-testid="stTabScrollButton"] {{
             display: none !important;
         }}
+        .stApp div[data-testid="stTabs"] [role="tablist"] button[role="tab"],
+        .stApp div[data-testid="stTabs"] button[data-baseweb="tab"],
         div[data-testid="stTabs"] button[role="tab"],
         button[data-baseweb="tab"] {{
             border-radius: 26px !important;
-            padding: 6px 2px !important;
+            padding: 6px 4px !important;
             margin: 0 !important;
+            height: 48px !important;
             min-height: 48px !important;
-            height: auto !important;
+            min-width: 52px !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
             font-weight: 700 !important;
             font-size: 0.62rem !important;
             line-height: 1.15 !important;
