@@ -41,7 +41,9 @@ RING_STAND = "#00f0ff"
 
 MUSCLE_GROUPS = [
     "Bröst",
-    "Axlar",
+    "Främre axlar",
+    "Sidoaxlar",
+    "Bakre axlar",
     "Triceps",
     "Rygg",
     "Biceps",
@@ -51,11 +53,11 @@ MUSCLE_GROUPS = [
 
 STRENGTH_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "Bröst, axlar, triceps": {
-        "muscles": ["Bröst", "Axlar", "Triceps"],
+        "muscles": ["Bröst", "Främre axlar", "Sidoaxlar", "Triceps"],
         "exercises": ["Bänkpress", "Lutande hantelpress", "Militärpress", "Sidolyft", "Triceps pushdown", "Dips"],
     },
     "Rygg, biceps, axlar": {
-        "muscles": ["Rygg", "Biceps", "Axlar"],
+        "muscles": ["Rygg", "Biceps", "Bakre axlar", "Sidoaxlar"],
         "exercises": ["Marklyft", "Latsdrag", "Skivstångsrodd", "Face pulls", "Skivstångscurl", "Hammercurl"],
     },
     "Armar": {
@@ -63,7 +65,7 @@ STRENGTH_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "exercises": ["Skivstångscurl", "Hantelcurl", "Hammercurl", "Triceps pushdown", "Skullcrushers", "Dips"],
     },
     "Axlar": {
-        "muscles": ["Axlar"],
+        "muscles": ["Främre axlar", "Sidoaxlar", "Bakre axlar"],
         "exercises": ["Militärpress", "Hantelpress axlar", "Sidolyft", "Omvända flyes", "Face pulls"],
     },
     "Benpass": {
@@ -886,64 +888,192 @@ def compute_training_streak_weeks(workouts_df: pd.DataFrame, strength_df: pd.Dat
     return streak
 
 
-def compute_muscle_recovery(strength_df: pd.DataFrame) -> Dict[str, Dict[str, Any]]:
-    """Beräkna återhämtningsstatus (Röd/Gul/Grön) för varje muskelgrupp."""
+def _assign_inferred_strength_muscles(strength_df: pd.DataFrame) -> List[Tuple[date, List[str]]]:
+    """Tilldela muskelgrupper för olagrade Apple Watch-styrkepass med smart Push/Pull/Ben+Core-alternering."""
+    if strength_df.empty or "workout_date" not in strength_df.columns:
+        return []
+
+    tmp = strength_df.copy()
+    tmp["dt"] = pd.to_datetime(tmp["workout_date"], errors="coerce")
+    tmp = tmp.dropna(subset=["dt"]).sort_values("dt", ascending=True)
+
+    sessions: List[Tuple[date, List[str]]] = []
+    unlabelled_dates: List[date] = []
+    unlabelled_idx = 0
+    pull_count = 0
+
+    for _, row in tmp.iterrows():
+        w_date = row["dt"].date()
+        ex_name = str(row.get("exercise") or "")
+        raw_groups = row.get("muscle_groups") or []
+        if isinstance(raw_groups, str):
+            raw_groups = [g.strip() for g in raw_groups.strip("{}").split(",") if g.strip()]
+
+        is_generic = (ex_name == "Styrkepass (Apple Hälsa)") or (
+            set(raw_groups) == {"Bröst", "Rygg", "Ben/Glutes"}
+        ) or (len(raw_groups) == 0)
+
+        if is_generic:
+            density_5d = sum(1 for prev_d in unlabelled_dates if 0 < (w_date - prev_d).days <= 5)
+            unlabelled_dates.append(w_date)
+            if density_5d >= 3 or (unlabelled_idx % 5 == 4):
+                assigned = ["Ben/Glutes", "Core"]
+            elif unlabelled_idx % 2 == 0:
+                assigned = ["Bröst", "Triceps", "Främre axlar", "Sidoaxlar"]
+            else:
+                assigned = ["Rygg", "Biceps", "Bakre axlar", "Sidoaxlar"]
+                if pull_count % 2 == 1:
+                    assigned.append("Core")
+                pull_count += 1
+            unlabelled_idx += 1
+            sessions.append((w_date, assigned))
+        else:
+            expanded: List[str] = []
+            for grp in raw_groups:
+                if grp == "Axlar":
+                    expanded.extend(["Främre axlar", "Sidoaxlar", "Bakre axlar"])
+                elif grp in MUSCLE_GROUPS:
+                    expanded.append(grp)
+            if not expanded:
+                expanded = ["Core"]
+            sessions.append((w_date, expanded))
+
+    return sessions
+
+
+def compute_running_rbe_summary(workouts_df: Optional[pd.DataFrame]) -> Dict[str, Any]:
+    """Beräkna löpningens Repeated Bout Effect (RBE) senaste 28 dagarna och påverkan på benen."""
     today = date.today()
-    status_map: Dict[str, Dict[str, Any]] = {}
+    summary: Dict[str, Any] = {
+        "runs_28d": 0,
+        "km_28d": 0.0,
+        "rbe_factor": 1.35,
+        "rbe_label": "Låg löpfrekvens / uppehåll",
+        "recent_runs": [],
+    }
+    if workouts_df is None or workouts_df.empty or "start_date" not in workouts_df.columns:
+        return summary
+
+    w = workouts_df.copy()
+    w["dt"] = pd.to_datetime(w["start_date"], utc=True, errors="coerce")
+    w["dist_m"] = pd.to_numeric(w.get("distance_m"), errors="coerce").fillna(0.0)
+    w["elev_m"] = pd.to_numeric(w.get("total_elevation_gain"), errors="coerce").fillna(0.0)
+    w = w.dropna(subset=["dt"])
+    w_runs = w[(w.get("sport_type", "Run").astype(str).str.lower() != "ride") & (w["dist_m"] >= 2000.0)]
+    if w_runs.empty:
+        return summary
+
+    cutoff_28 = today - timedelta(days=28)
+    runs_28 = w_runs[w_runs["dt"].dt.date >= cutoff_28]
+    runs_cnt = int(len(runs_28))
+    km_28 = float(runs_28["dist_m"].sum() / 1000.0)
+
+    if runs_cnt >= 8:
+        rbe_factor, rbe_label = 0.65, "Hög löpvana (stark RBE)"
+    elif runs_cnt >= 4:
+        rbe_factor, rbe_label = 0.85, "Måttlig löpvana (normal RBE)"
+    else:
+        rbe_factor, rbe_label = 1.35, "Låg löpfrekvens / uppehåll (svag RBE)"
+
+    cutoff_7 = today - timedelta(days=7)
+    recent_list: List[Dict[str, Any]] = []
+    now_utc = datetime.now(timezone.utc)
+    for _, r in w_runs[w_runs["dt"].dt.date >= cutoff_7].iterrows():
+        hours_ago = max(1.0, (now_utc - r["dt"].to_pydatetime()).total_seconds() / 3600.0)
+        km = float(r["dist_m"] / 1000.0)
+        elev = float(r["elev_m"])
+        rec_h = min(96.0, (16.0 + km * 2.5 + (elev / 40.0)) * rbe_factor)
+        pct = min(100, int(round((hours_ago / rec_h) * 100.0)))
+        recent_list.append(
+            {
+                "date": r["dt"].date(),
+                "km": round(km, 1),
+                "elev": round(elev, 0),
+                "hours_ago": hours_ago,
+                "rec_h": round(rec_h, 0),
+                "pct": pct,
+            }
+        )
+
+    summary["runs_28d"] = runs_cnt
+    summary["km_28d"] = round(km_28, 1)
+    summary["rbe_factor"] = rbe_factor
+    summary["rbe_label"] = rbe_label
+    summary["recent_runs"] = recent_list
+    return summary
+
+
+def compute_muscle_recovery(
+    strength_df: pd.DataFrame,
+    workouts_df: Optional[pd.DataFrame] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Beräkna evidensbaserad återhämtningsstatus (9 muskler + löpning/RBE på benen)."""
+    today = date.today()
+    base_hours: Dict[str, float] = {
+        "Bröst": 60.0,
+        "Främre axlar": 48.0,
+        "Sidoaxlar": 48.0,
+        "Bakre axlar": 48.0,
+        "Triceps": 48.0,
+        "Rygg": 60.0,
+        "Biceps": 48.0,
+        "Ben/Glutes": 72.0,
+        "Core": 36.0,
+    }
+    sessions = _assign_inferred_strength_muscles(strength_df)
+    cutoff_28 = today - timedelta(days=28)
+    str_28_dates = {d for d, _ in sessions if d >= cutoff_28}
+    n_str_28 = len(str_28_dates)
+    str_rbe = 0.82 if n_str_28 >= 8 else (0.95 if n_str_28 >= 4 else 1.20)
+
     last_trained: Dict[str, Optional[date]] = {m: None for m in MUSCLE_GROUPS}
+    for w_date, grps in sessions:
+        for grp in grps:
+            if grp in last_trained:
+                prev = last_trained[grp]
+                if prev is None or w_date > prev:
+                    last_trained[grp] = w_date
 
-    if not strength_df.empty and "workout_date" in strength_df.columns and "muscle_groups" in strength_df.columns:
-        for _, row in strength_df.iterrows():
-            raw_date = pd.to_datetime(row.get("workout_date"), errors="coerce")
-            if pd.isna(raw_date):
-                continue
-            w_date = raw_date.date()
-            groups = row.get("muscle_groups") or []
-            if isinstance(groups, str):
-                groups = [g.strip() for g in groups.strip("{}").split(",") if g.strip()]
-            for grp in groups:
-                if grp in last_trained:
-                    prev = last_trained[grp]
-                    if prev is None or w_date > prev:
-                        last_trained[grp] = w_date
+    rbe_run = compute_running_rbe_summary(workouts_df)
+    now_local_h = datetime.now().hour + datetime.now().minute / 60.0
 
+    status_map: Dict[str, Dict[str, Any]] = {}
     for muscle in MUSCLE_GROUPS:
         dt_val = last_trained[muscle]
-        if dt_val is None:
-            status_map[muscle] = {
-                "days_ago": None,
-                "label": "Redo",
-                "detail": "Ej loggad ännu",
-                "color": APPLE_GREEN,
-                "bg": "rgba(48, 209, 88, 0.16)",
-            }
-            continue
+        pct = 100
+        days_ago: Optional[int] = None
+        detail = "Ej tränad nyligen"
 
-        days_ago = (today - dt_val).days
-        if days_ago <= 1:
-            status_map[muscle] = {
-                "days_ago": days_ago,
-                "label": "Behöver vila",
-                "detail": "Idag" if days_ago == 0 else "Igår",
-                "color": APPLE_RED,
-                "bg": "rgba(255, 69, 58, 0.18)",
-            }
-        elif days_ago == 2:
-            status_map[muscle] = {
-                "days_ago": days_ago,
-                "label": "Återhämtar sig",
-                "detail": "2 dagar sedan",
-                "color": APPLE_YELLOW,
-                "bg": "rgba(255, 214, 10, 0.18)",
-            }
+        if dt_val is not None:
+            days_ago = max(0, (today - dt_val).days)
+            hrs_ago = max(2.0, (days_ago * 24.0) + (now_local_h - 14.0))
+            target_h = base_hours[muscle] * str_rbe
+            pct = min(100, int(round((hrs_ago / target_h) * 100.0)))
+            detail = "Idag" if days_ago == 0 else ("Igår" if days_ago == 1 else f"{days_ago} d sedan")
+
+        if muscle == "Ben/Glutes" and rbe_run["recent_runs"]:
+            worst_run = min(rbe_run["recent_runs"], key=lambda x: x["pct"])
+            if worst_run["pct"] < pct or dt_val is None:
+                pct = worst_run["pct"]
+                r_days = max(0, (today - worst_run["date"]).days)
+                r_when = "idag" if r_days == 0 else ("igår" if r_days == 1 else f"{r_days}d sedan")
+                detail = f"Löpning {worst_run['km']} km ({r_when})"
+
+        if pct < 50:
+            label, color, bg = "Behöver vila", APPLE_RED, "rgba(255, 69, 58, 0.18)"
+        elif pct < 85:
+            label, color, bg = "Återhämtar sig", APPLE_YELLOW, "rgba(255, 214, 10, 0.18)"
         else:
-            status_map[muscle] = {
-                "days_ago": days_ago,
-                "label": "Redo",
-                "detail": f"{days_ago} dagar sedan",
-                "color": APPLE_GREEN,
-                "bg": "rgba(48, 209, 88, 0.16)",
-            }
+            label, color, bg = "Redo", APPLE_GREEN, "rgba(48, 209, 88, 0.16)"
+
+        status_map[muscle] = {
+            "days_ago": days_ago,
+            "pct": pct,
+            "label": label,
+            "detail": detail,
+            "color": color,
+            "bg": bg,
+        }
 
     return status_map
 
@@ -1612,6 +1742,62 @@ def _map_activity_sport(raw_type: str) -> Tuple[str, str, str]:
     return label, "Run", "cardio"
 
 
+def _merge_interval_hours(intervals: List[Tuple[float, float]]) -> float:
+    """Slå ihop överlappande [start, slut]-tidsintervall (sekunder) till exakta timmar."""
+    if not intervals:
+        return 0.0
+    sorted_iv = sorted((min(a, b), max(a, b)) for a, b in intervals if b > a)
+    if not sorted_iv:
+        return 0.0
+    merged: List[Tuple[float, float]] = [sorted_iv[0]]
+    for st_t, en_t in sorted_iv[1:]:
+        prev_s, prev_e = merged[-1]
+        if st_t <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, en_t))
+        else:
+            merged.append((st_t, en_t))
+    return sum(e - s for s, e in merged) / 3600.0
+
+
+def _pick_sleep_stage_totals(
+    src_map: Dict[str, Dict[str, List[Tuple[float, float]]]],
+) -> Dict[str, float]:
+    """Välj primär sömnkälla (Apple Watch / stadieindelad sömn) och undvik dubbelräkning."""
+    candidates: List[Tuple[int, int, str, Dict[str, float]]] = []
+    for src_name, stages in src_map.items():
+        deep = _merge_interval_hours(stages["deep"])
+        rem = _merge_interval_hours(stages["rem"])
+        core = _merge_interval_hours(stages["core"])
+        other = _merge_interval_hours(stages["other"])
+        awake = _merge_interval_hours(stages["awake"])
+
+        # Räkna totalen som unionen av aktiva sömnintervall så överlapp aldrig dubbleras
+        staged_tot = _merge_interval_hours(stages["deep"] + stages["rem"] + stages["core"])
+        is_watch = 1 if "watch" in src_name.lower() else 0
+        if staged_tot > 0.2:
+            candidates.append(
+                (
+                    1,
+                    is_watch,
+                    src_name,
+                    {"total": staged_tot, "deep": deep, "rem": rem, "core": core, "awake": awake},
+                )
+            )
+        elif other > 0.2:
+            candidates.append(
+                (
+                    0,
+                    is_watch,
+                    src_name,
+                    {"total": other, "deep": 0.0, "rem": 0.0, "core": other, "awake": awake},
+                )
+            )
+    if not candidates:
+        return {"total": 0.0, "deep": 0.0, "rem": 0.0, "core": 0.0, "awake": 0.0}
+    candidates.sort(key=lambda item: (item[0], item[1], item[3]["total"] <= 14.0, item[3]["total"]), reverse=True)
+    return candidates[0][3]
+
+
 def _upsert_batched(supabase: Client, table: str, rows: List[Dict[str, Any]], on_conflict: str, chunk: int = 40) -> None:
     """Upserta listor i säkra batchar till Supabase."""
     for i in range(0, len(rows), chunk):
@@ -1632,7 +1818,9 @@ def import_apple_health_zip(zip_source: Any, days_back: int = 365) -> Dict[str, 
     hrv_by_day: Dict[str, List[float]] = defaultdict(list)
     rhr_by_day: Dict[str, List[float]] = defaultdict(list)
     resp_by_day: Dict[str, List[float]] = defaultdict(list)
-    sleep_by_day: Dict[str, Dict[str, float]] = defaultdict(lambda: {"deep": 0.0, "rem": 0.0, "core": 0.0, "other": 0.0, "awake": 0.0})
+    sleep_by_day: Dict[str, Dict[str, Dict[str, List[Tuple[float, float]]]]] = defaultdict(
+        lambda: defaultdict(lambda: {"deep": [], "rem": [], "core": [], "other": [], "awake": []})
+    )
     weight_by_day: Dict[str, float] = {}
     height_by_day: Dict[str, float] = {}
     workout_candidates: List[Dict[str, Any]] = []
@@ -1713,18 +1901,19 @@ def import_apple_health_zip(zip_source: Any, days_back: int = 365) -> Dict[str, 
                                 try:
                                     t1 = datetime.strptime(start_raw[:19], "%Y-%m-%d %H:%M:%S")
                                     t2 = datetime.strptime(end_raw[:19], "%Y-%m-%d %H:%M:%S")
-                                    hrs = max(0.0, (t2 - t1).total_seconds() / 3600.0)
-                                    wake_d = end_raw[:10]
-                                    if "AsleepDeep" in val_raw:
-                                        sleep_by_day[wake_d]["deep"] += hrs
-                                    elif "AsleepREM" in val_raw:
-                                        sleep_by_day[wake_d]["rem"] += hrs
-                                    elif "AsleepCore" in val_raw:
-                                        sleep_by_day[wake_d]["core"] += hrs
-                                    elif "Awake" in val_raw:
-                                        sleep_by_day[wake_d]["awake"] += hrs
-                                    elif "Asleep" in val_raw:
-                                        sleep_by_day[wake_d]["other"] += hrs
+                                    if t2 > t1:
+                                        iv = (t1.timestamp(), t2.timestamp())
+                                        wake_d = end_raw[:10]
+                                        if "AsleepDeep" in val_raw:
+                                            sleep_by_day[wake_d][src]["deep"].append(iv)
+                                        elif "AsleepREM" in val_raw:
+                                            sleep_by_day[wake_d][src]["rem"].append(iv)
+                                        elif "AsleepCore" in val_raw:
+                                            sleep_by_day[wake_d][src]["core"].append(iv)
+                                        elif "Awake" in val_raw:
+                                            sleep_by_day[wake_d][src]["awake"].append(iv)
+                                        elif "Asleep" in val_raw:
+                                            sleep_by_day[wake_d][src]["other"].append(iv)
                                 except ValueError:
                                     pass
                     elem.clear()
@@ -1945,11 +2134,11 @@ def import_apple_health_zip(zip_source: Any, days_back: int = 365) -> Dict[str, 
         _upsert_batched(supabase, "recovery", rec_rows, on_conflict="log_date")
 
     sleep_rows: List[Dict[str, Any]] = []
-    for d_str, stg in sorted(sleep_by_day.items()):
-        tot = stg["deep"] + stg["rem"] + stg["core"] + stg["other"]
+    for d_str, src_map in sorted(sleep_by_day.items()):
+        picked = _pick_sleep_stage_totals(src_map)
+        tot = picked["total"]
         if tot <= 0.2:
             continue
-        core_tot = stg["core"] + stg["other"]
         sc = max(0, min(100, int(round((tot / 8.0) * 100.0))))
         rhr = round(sum(rhr_by_day[d_str]) / len(rhr_by_day[d_str]), 1) if rhr_by_day.get(d_str) else None
         resp = round(sum(resp_by_day[d_str]) / len(resp_by_day[d_str]), 1) if resp_by_day.get(d_str) else None
@@ -1957,10 +2146,10 @@ def import_apple_health_zip(zip_source: Any, days_back: int = 365) -> Dict[str, 
             {
                 "sleep_date": d_str,
                 "total_hours": round(tot, 2),
-                "deep_hours": round(stg["deep"], 2),
-                "rem_hours": round(stg["rem"], 2),
-                "core_hours": round(core_tot, 2),
-                "awake_hours": round(stg["awake"], 2),
+                "deep_hours": round(picked["deep"], 2),
+                "rem_hours": round(picked["rem"], 2),
+                "core_hours": round(picked["core"], 2),
+                "awake_hours": round(picked["awake"], 2),
                 "sleep_score": sc,
                 "resting_hr": rhr,
                 "respiratory_rate": resp,
@@ -2919,15 +3108,12 @@ def render_iphone_workout_importer(expanded: bool = False) -> None:
 
 
 def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mobile: bool = True) -> None:
-    """Rendera Flik 2: Löpning, GPS-karta, Pulszoner & GPX-import."""
-    st.markdown('<div class="apple-large-title">Löpning</div>', unsafe_allow_html=True)
-    render_category_goals(goals_df, "Löpning")
-    render_iphone_workout_importer(expanded=workouts_df.empty)
-
+    """Rendera Flik 2: Löpning i Strava-stil med Hero GPS-karta först och import längst ner."""
     if workouts_df.empty:
-        st.info(
-            "Inga löppass finns i Supabase ännu. Ladda upp en `.gpx`-fil ovan eller synka via `👤 Du → Synk & Import`."
-        )
+        st.markdown('<div class="apple-large-title">Löpning</div>', unsafe_allow_html=True)
+        render_category_goals(goals_df, "Löpning")
+        st.info("Inga löppass finns i Supabase ännu. Importera ett pass nedan.")
+        render_iphone_workout_importer(expanded=True)
         return
 
     df = workouts_df.copy()
@@ -2942,7 +3128,7 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mob
         labels.append(f"{dt_str} — {name} ({dist_km:.2f} km)")
 
     selected_idx = st.selectbox(
-        "Välj löppass att analysera",
+        "Välj pass",
         options=list(range(len(labels))),
         format_func=lambda i: labels[i],
     )
@@ -2959,34 +3145,22 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mob
     avg_watts = safe_int(run.get("weighted_average_watts")) or safe_int(run.get("average_watts"))
     suffer = safe_int(run.get("suffer_score"))
 
-    # 10 Apple Fitness / Strava-mätvärden i responsivt 2x5 (iPhone) / 5x2 (Desktop) rutnät
-    kpi_cards_html = "".join(
-        [
-            build_kpi_card_html("Distans", f"{dist_km:.2f} km", accent=RING_STAND),
-            build_kpi_card_html("Träningstid", format_duration(moving_s), accent=APPLE_YELLOW),
-            build_kpi_card_html("Snittempo", format_pace(avg_speed), accent=RING_STAND),
-            build_kpi_card_html("GAP-tempo", format_pace(gap_speed), "Grade Adjusted", accent=APPLE_BLUE),
-            build_kpi_card_html("Höjdökning", f"{elev:.0f} m", accent=RING_EXERCISE),
-            build_kpi_card_html("Kalorier", f"{calories} kcal" if calories is not None else "–", accent=RING_MOVE),
-            build_kpi_card_html("Snittpuls", f"{avg_hr} bpm" if avg_hr is not None else "–", accent=APPLE_RED),
-            build_kpi_card_html("Maxpuls", f"{max_hr} bpm" if max_hr is not None else "–", accent=APPLE_RED),
-            build_kpi_card_html("Snittkraft", f"{avg_watts} W" if avg_watts is not None else "–", accent=RING_EXERCISE),
-            build_kpi_card_html("Ansträngning", f"{suffer}" if suffer is not None else "–", "Relativ belastning", accent=STRAVA_ORANGE),
-        ]
-    )
-    st.markdown(f'<div class="kpi-grid-5">{kpi_cards_html}</div>', unsafe_allow_html=True)
+    run_dt_str = run["dt"].tz_convert("Europe/Stockholm").strftime("%d %b %Y kl. %H:%M") if pd.notna(run["dt"]) else ""
+    run_title = str(run.get("name") or "Löppass")
 
-    # Karta + Deltider (ren, enhetsanpassad rendering)
     splits = parse_json_field(run.get("splits_metric"), [])
     has_splits = isinstance(splits, list) and len(splits) > 0
-    if has_splits and not is_mobile:
-        col_map, col_splits = st.columns([1.3, 1])
-    else:
-        col_map = st.container()
-        col_splits = st.container() if has_splits else None
 
-    with col_map:
-        st.markdown('<div class="section-title">🗺️ GPS-rutt</div>', unsafe_allow_html=True)
+    encoded_poly = run.get("summary_polyline") or ""
+    coords: List[Tuple[float, float]] = []
+    if isinstance(encoded_poly, str) and encoded_poly.strip():
+        try:
+            coords = polyline.decode(encoded_poly.strip())
+        except Exception:
+            coords = []
+
+    # 1. Hero GPS-karta högst upp i Strava-stil (före all statistik)
+    if len(coords) >= 2:
         map_style = st.radio(
             "Kartstil",
             options=["Mörk", "Topografisk", "Satellit"],
@@ -2994,103 +3168,122 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mob
             key=f"map_style_{selected_idx}",
         )
         tile_map = {
-            "Mörk": (
-                "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-                "OpenStreetMap",
-            ),
-            "Topografisk": (
-                "https://tile.opentopomap.org/{z}/{x}/{y}.png",
-                "OpenTopoMap",
-            ),
+            "Mörk": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "OpenStreetMap"),
+            "Topografisk": ("https://tile.opentopomap.org/{z}/{x}/{y}.png", "OpenTopoMap"),
             "Satellit": (
                 "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
                 "Esri World Imagery",
             ),
         }
         tile_url, tile_attr = tile_map[map_style]
-
-        encoded_poly = run.get("summary_polyline") or ""
-        coords: List[Tuple[float, float]] = []
-        if isinstance(encoded_poly, str) and encoded_poly.strip():
-            try:
-                coords = polyline.decode(encoded_poly.strip())
-            except Exception:
-                coords = []
-
-        if len(coords) >= 2:
-            lats = [c[0] for c in coords]
-            lons = [c[1] for c in coords]
-            center_loc = [(min(lats) + max(lats)) / 2.0, (min(lons) + max(lons)) / 2.0]
-            zoom_lvl = compute_map_zoom(coords)
-            fmap = folium.Map(
-                location=center_loc,
-                zoom_start=zoom_lvl,
-                tiles=tile_url,
-                attr=tile_attr,
-                control_scale=True,
-            )
-            if map_style == "Mörk":
-                fmap.get_root().header.add_child(
-                    folium.Element(
-                        "<style>.leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) grayscale(35%); }</style>"
-                    )
+        lats = [c[0] for c in coords]
+        lons = [c[1] for c in coords]
+        center_loc = [(min(lats) + max(lats)) / 2.0, (min(lons) + max(lons)) / 2.0]
+        zoom_lvl = compute_map_zoom(coords)
+        fmap = folium.Map(
+            location=center_loc,
+            zoom_start=zoom_lvl,
+            tiles=tile_url,
+            attr=tile_attr,
+            control_scale=False,
+        )
+        if map_style == "Mörk":
+            fmap.get_root().header.add_child(
+                folium.Element(
+                    "<style>.leaflet-tile-pane { filter: invert(94%) hue-rotate(185deg) saturate(145%) brightness(86%) contrast(104%); } .leaflet-control-attribution { display:none !important; }</style>"
                 )
-            folium.PolyLine(
-                coords,
-                color=STRAVA_ORANGE,
-                weight=4.5,
-                opacity=0.95,
-            ).add_to(fmap)
-            folium.CircleMarker(
-                location=coords[0],
-                radius=6,
-                color=APPLE_GREEN,
-                fill=True,
-                fill_color=APPLE_GREEN,
-                tooltip="Start",
-            ).add_to(fmap)
-            folium.CircleMarker(
-                location=coords[-1],
-                radius=6,
-                color=APPLE_RED,
-                fill=True,
-                fill_color=APPLE_RED,
-                tooltip="Mål",
-            ).add_to(fmap)
-            fmap.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(20, 20), max_zoom=14)
-            map_h = 300 if is_mobile else 440
-            st_folium(
-                fmap,
-                use_container_width=True,
-                height=map_h,
-                returned_objects=[],
-                key=f"run_map_{run.get('strava_id', selected_idx)}_{map_style}",
             )
-        else:
-            st.caption("Ingen GPS-rutt finns för detta pass.")
+        folium.PolyLine(coords, color="#111111", weight=7.5, opacity=0.85).add_to(fmap)
+        folium.PolyLine(coords, color=STRAVA_ORANGE, weight=4.5, opacity=0.98).add_to(fmap)
+        folium.CircleMarker(
+            location=coords[0],
+            radius=7,
+            color="#ffffff",
+            weight=2,
+            fill=True,
+            fill_color="#84cc16",
+            fill_opacity=1.0,
+            tooltip="Start",
+        ).add_to(fmap)
+        folium.CircleMarker(
+            location=coords[-1],
+            radius=6,
+            color="#ffffff",
+            weight=2,
+            fill=True,
+            fill_color=APPLE_RED,
+            fill_opacity=1.0,
+            tooltip="Mål",
+        ).add_to(fmap)
+        fmap.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(24, 24), max_zoom=15)
+        st_folium(
+            fmap,
+            use_container_width=True,
+            height=(330 if is_mobile else 440),
+            returned_objects=[],
+            key=f"run_map_{run.get('strava_id', selected_idx)}_{map_style}",
+        )
 
-    if col_splits is not None:
-        with col_splits:
-            st.markdown('<div class="section-title">⏱️ Deltider per kilometer</div>', unsafe_allow_html=True)
-            split_rows: List[Dict[str, Any]] = []
-            for idx_s, sp in enumerate(splits, start=1):
-                if not isinstance(sp, dict):
-                    continue
-                sp_dist = safe_float(sp.get("distance"), 0.0) or 0.0
-                sp_hr = safe_int(sp.get("average_heartrate"))
-                sp_elev = safe_float(sp.get("elevation_difference"), 0.0) or 0.0
-                split_rows.append(
-                    {
-                        "Km": sp.get("split") or idx_s,
-                        "Sträcka": f"{sp_dist / 1000.0:.2f} km",
-                        "Tempo": format_pace(sp.get("average_speed")),
-                        "GAP": format_pace(sp.get("average_grade_adjusted_speed")),
-                        "Höjd (m)": f"{sp_elev:+.0f}",
-                        "Puls": f"{sp_hr} bpm" if sp_hr is not None else "–",
-                    }
-                )
-            if split_rows:
-                st.dataframe(pd.DataFrame(split_rows), use_container_width=True, hide_index=True, height=(300 if is_mobile else 440))
+    # 2. Strava Dark Sheet Card direkt under kartan
+    pace_clean = format_pace(avg_speed).replace(" ", "")
+    hero_sheet = "".join(
+        [
+            '<div class="apple-card" style="border-radius: 22px; margin-top: 6px; padding: 16px 18px;">',
+            '<div style="width:36px; height:4px; border-radius:999px; background:#3a3a3c; margin: 0 auto 12px auto;"></div>',
+            '<div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">',
+            '<div class="hk-avatar" style="width:30px; height:30px; font-size:0.75rem;">HK</div>',
+            '<div>',
+            '<div style="font-size:0.86rem; font-weight:700; color:#ffffff; line-height:1.15;">Hugo Kinhult</div>',
+            f'<div style="font-size:0.74rem; color:{MUTED_TEXT};">🏃 {esc(run_dt_str)}</div>',
+            '</div>',
+            '</div>',
+            f'<div style="font-size:1.38rem; font-weight:800; color:#ffffff; letter-spacing:-0.02em; margin-bottom:14px;">{esc(run_title)}</div>',
+            '<div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; text-align:center;">',
+            f'<div><div style="font-size:0.74rem; color:{MUTED_TEXT};">Distans</div><div style="font-size:1.25rem; font-weight:800; color:#ffffff;">{dist_km:.2f} km</div></div>',
+            f'<div><div style="font-size:0.74rem; color:{MUTED_TEXT};">Genomsnittligt tempo</div><div style="font-size:1.25rem; font-weight:800; color:{STRAVA_ORANGE};">{esc(pace_clean)}</div></div>',
+            f'<div><div style="font-size:0.74rem; color:{MUTED_TEXT};">Tid i rörelse</div><div style="font-size:1.25rem; font-weight:800; color:#ffffff;">{esc(format_duration(moving_s))}</div></div>',
+            f'<div><div style="font-size:0.74rem; color:{MUTED_TEXT};">Höjdökning</div><div style="font-size:1.25rem; font-weight:800; color:#ffffff;">{elev:.0f} m</div></div>',
+            f'<div><div style="font-size:0.74rem; color:{MUTED_TEXT};">Energi</div><div style="font-size:1.25rem; font-weight:800; color:#ffffff;">{f"{calories} kcal" if calories is not None else "–"}</div></div>',
+            f'<div><div style="font-size:0.74rem; color:{MUTED_TEXT};">Genomsnittlig puls</div><div style="font-size:1.25rem; font-weight:800; color:{APPLE_RED};">{f"{avg_hr} slag/min" if avg_hr is not None else "–"}</div></div>',
+            '</div>',
+            '</div>',
+        ]
+    )
+    st.markdown(hero_sheet, unsafe_allow_html=True)
+
+    sec_cards = "".join(
+        [
+            build_kpi_card_html("GAP-tempo", format_pace(gap_speed), "Lutningsjusterat", accent=APPLE_BLUE),
+            build_kpi_card_html("Maxpuls", f"{max_hr} bpm" if max_hr is not None else "–", accent=APPLE_RED),
+            build_kpi_card_html("Snittkraft", f"{avg_watts} W" if avg_watts is not None else "–", accent=RING_EXERCISE),
+            build_kpi_card_html("Ansträngning", f"{suffer}" if suffer is not None else "–", "Relativ belastning", accent=STRAVA_ORANGE),
+        ]
+    )
+    st.markdown(f'<div class="kpi-grid-2">{sec_cards}</div>', unsafe_allow_html=True)
+
+    render_category_goals(goals_df, "Löpning")
+
+    if has_splits:
+        st.markdown('<div class="section-title">⏱️ Deltider per kilometer</div>', unsafe_allow_html=True)
+        split_rows: List[Dict[str, Any]] = []
+        for idx_s, sp in enumerate(splits, start=1):
+            if not isinstance(sp, dict):
+                continue
+            sp_dist = safe_float(sp.get("distance"), 0.0) or 0.0
+            sp_hr = safe_int(sp.get("average_heartrate"))
+            sp_elev = safe_float(sp.get("elevation_difference"), 0.0) or 0.0
+            split_rows.append(
+                {
+                    "Km": sp.get("split") or idx_s,
+                    "Sträcka": f"{sp_dist / 1000.0:.2f} km",
+                    "Tempo": format_pace(sp.get("average_speed")),
+                    "GAP": format_pace(sp.get("average_grade_adjusted_speed")),
+                    "Höjd (m)": f"{sp_elev:+.0f}",
+                    "Puls": f"{sp_hr} bpm" if sp_hr is not None else "–",
+                }
+            )
+        if split_rows:
+            st.dataframe(pd.DataFrame(split_rows), use_container_width=True, hide_index=True, height=(280 if is_mobile else 380))
 
     # Grafer för Puls, Höjd och Effekt (endast om strömdata finns)
     streams = parse_json_field(run.get("streams"), {})
@@ -3206,6 +3399,8 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mob
     if not has_splits and not (has_hr_s or has_alt_s or has_w_s):
         st.caption("Deltider per km och detaljerade puls-/höjdgrafer visas automatiskt för pass som importerats från `.gpx` eller `export.zip`.")
 
+    render_iphone_workout_importer(expanded=False)
+
     with st.expander("🗑️ Ta bort valt löppass"):
         st.caption("Tar bort detta pass permanent från Supabase.")
         if st.button("Bekräfta radering av pass", key=f"del_run_{run.get('strava_id', selected_idx)}"):
@@ -3218,9 +3413,11 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mob
 
 
 def render_anatomical_muscle_svg(recovery_map: Dict[str, Dict[str, Any]]) -> None:
-    """Rendera anatomisk muskelkarta (framsida & baksida) som i Strava Styrka."""
+    """Rendera anatomisk muskelkarta med separata främre, sido- & bakre axlar."""
     c_brost = recovery_map["Bröst"]["color"]
-    c_axlar = recovery_map["Axlar"]["color"]
+    c_framre = recovery_map["Främre axlar"]["color"]
+    c_sido = recovery_map["Sidoaxlar"]["color"]
+    c_bakre = recovery_map["Bakre axlar"]["color"]
     c_triceps = recovery_map["Triceps"]["color"]
     c_rygg = recovery_map["Rygg"]["color"]
     c_biceps = recovery_map["Biceps"]["color"]
@@ -3230,46 +3427,51 @@ def render_anatomical_muscle_svg(recovery_map: Dict[str, Dict[str, Any]]) -> Non
     svg_parts = [
         '<div class="apple-card" style="text-align:center; padding: 16px 12px;">',
         f'<div style="display:flex; justify-content:center; gap:14px; font-size:0.74rem; color:{MUTED_TEXT}; margin-bottom:10px;">',
-        f'<span><span style="color:{APPLE_GREEN};">●</span> Redo</span>',
+        f'<span><span style="color:{APPLE_GREEN};">●</span> Redo (≥85%)</span>',
         f'<span><span style="color:{APPLE_YELLOW};">●</span> Återhämtar sig</span>',
-        f'<span><span style="color:{APPLE_RED};">●</span> Behöver vila</span>',
+        f'<span><span style="color:{APPLE_RED};">●</span> Behöver vila (&lt;50%)</span>',
         '</div>',
         '<svg viewBox="0 0 360 315" style="width:100%; max-width:390px; height:auto;">',
         '<text x="85" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">FRAMSIDA</text>',
         '<circle cx="85" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>',
         '<path d="M55 62 L115 62 L126 105 L112 108 L108 165 L62 165 L58 108 L44 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>',
-        f'<ellipse cx="47" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
-        f'<ellipse cx="123" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
-        f'<path d="M58 68 L83 71 L83 96 L60 93 Z" fill="{c_brost}" fill-opacity="0.75" stroke="{c_brost}" stroke-width="1.2"/>',
-        f'<path d="M112 68 L87 71 L87 96 L110 93 Z" fill="{c_brost}" fill-opacity="0.75" stroke="{c_brost}" stroke-width="1.2"/>',
-        f'<rect x="36" y="89" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.72" stroke="{c_biceps}" stroke-width="1.2"/>',
-        f'<rect x="122" y="89" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.72" stroke="{c_biceps}" stroke-width="1.2"/>',
-        '<rect x="33" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        '<rect x="127" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        f'<rect x="69" y="100" width="32" height="54" rx="6" fill="{c_core}" fill-opacity="0.72" stroke="{c_core}" stroke-width="1.2"/>',
+        f'<ellipse cx="42" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
+        f'<ellipse cx="128" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
+        f'<ellipse cx="52" cy="73" rx="6.5" ry="11" fill="{c_framre}" fill-opacity="0.85" stroke="{c_framre}" stroke-width="1.1"/>',
+        f'<ellipse cx="118" cy="73" rx="6.5" ry="11" fill="{c_framre}" fill-opacity="0.85" stroke="{c_framre}" stroke-width="1.1"/>',
+        f'<path d="M59 68 L83 71 L83 96 L61 93 Z" fill="{c_brost}" fill-opacity="0.78" stroke="{c_brost}" stroke-width="1.2"/>',
+        f'<path d="M111 68 L87 71 L87 96 L109 93 Z" fill="{c_brost}" fill-opacity="0.78" stroke="{c_brost}" stroke-width="1.2"/>',
+        f'<rect x="35" y="90" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.75" stroke="{c_biceps}" stroke-width="1.2"/>',
+        f'<rect x="123" y="90" width="12" height="36" rx="6" fill="{c_biceps}" fill-opacity="0.75" stroke="{c_biceps}" stroke-width="1.2"/>',
+        '<rect x="32" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        '<rect x="128" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        f'<rect x="69" y="100" width="32" height="54" rx="6" fill="{c_core}" fill-opacity="0.75" stroke="{c_core}" stroke-width="1.2"/>',
         '<line x1="85" y1="102" x2="85" y2="152" stroke="#141417" stroke-width="1.5"/>',
         '<line x1="71" y1="118" x2="99" y2="118" stroke="#141417" stroke-width="1.5"/>',
         '<line x1="71" y1="135" x2="99" y2="135" stroke="#141417" stroke-width="1.5"/>',
-        f'<path d="M62 167 L83 167 L81 236 L63 236 Z" fill="{c_ben}" fill-opacity="0.72" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<path d="M87 167 L108 167 L107 236 L89 236 Z" fill="{c_ben}" fill-opacity="0.72" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<rect x="64" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
-        f'<rect x="91" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
+        f'<path d="M62 167 L83 167 L81 236 L63 236 Z" fill="{c_ben}" fill-opacity="0.75" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<path d="M87 167 L108 167 L107 236 L89 236 Z" fill="{c_ben}" fill-opacity="0.75" stroke="{c_ben}" stroke-width="1.2"/>',
+        f'<rect x="64" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
+        f'<rect x="91" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
         '<text x="275" y="16" text-anchor="middle" fill="#a1a1aa" font-size="11" font-weight="700">BAKSIDA</text>',
         '<circle cx="275" cy="40" r="16" fill="#232329" stroke="#3f3f46" stroke-width="1.5"/>',
         '<path d="M245 62 L305 62 L316 105 L302 108 L298 165 L252 165 L248 108 L234 105 Z" fill="#1e1e24" stroke="#3f3f46" stroke-width="1.2"/>',
-        f'<ellipse cx="237" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
-        f'<ellipse cx="313" cy="74" rx="11" ry="13" fill="{c_axlar}" fill-opacity="0.72" stroke="{c_axlar}" stroke-width="1.2"/>',
-        f'<path d="M255 62 L295 62 L301 116 L275 138 L249 116 Z" fill="{c_rygg}" fill-opacity="0.76" stroke="{c_rygg}" stroke-width="1.2"/>',
-        f'<rect x="226" y="89" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.72" stroke="{c_triceps}" stroke-width="1.2"/>',
-        f'<rect x="312" y="89" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.72" stroke="{c_triceps}" stroke-width="1.2"/>',
-        '<rect x="223" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
-        '<rect x="317" y="128" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        f'<ellipse cx="232" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
+        f'<ellipse cx="318" cy="75" rx="7" ry="12" fill="{c_sido}" fill-opacity="0.82" stroke="{c_sido}" stroke-width="1.1"/>',
+        f'<ellipse cx="242" cy="73" rx="6.5" ry="11" fill="{c_bakre}" fill-opacity="0.85" stroke="{c_bakre}" stroke-width="1.1"/>',
+        f'<ellipse cx="308" cy="73" rx="6.5" ry="11" fill="{c_bakre}" fill-opacity="0.85" stroke="{c_bakre}" stroke-width="1.1"/>',
+        f'<path d="M255 62 L295 62 L301 116 L275 138 L249 116 Z" fill="{c_rygg}" fill-opacity="0.78" stroke="{c_rygg}" stroke-width="1.2"/>',
+        f'<rect x="225" y="90" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.75" stroke="{c_triceps}" stroke-width="1.2"/>',
+        f'<rect x="313" y="90" width="12" height="36" rx="6" fill="{c_triceps}" fill-opacity="0.75" stroke="{c_triceps}" stroke-width="1.2"/>',
+        '<rect x="222" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
+        '<rect x="318" y="129" width="10" height="34" rx="5" fill="#232329" stroke="#3f3f46" stroke-width="1"/>',
         f'<path d="M252 155 L298 155 L298 192 L252 192 Z" fill="{c_ben}" fill-opacity="0.78" stroke="{c_ben}" stroke-width="1.2"/>',
         f'<path d="M253 195 L273 195 L271 236 L255 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>',
         f'<path d="M277 195 L297 195 L295 236 L279 236 Z" fill="{c_ben}" fill-opacity="0.65" stroke="{c_ben}" stroke-width="1.2"/>',
-        f'<rect x="255" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
-        f'<rect x="280" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.45" stroke="{c_ben}" stroke-width="1"/>',
+        f'<rect x="255" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
+        f'<rect x="280" y="241" width="15" height="54" rx="6" fill="{c_ben}" fill-opacity="0.48" stroke="{c_ben}" stroke-width="1"/>',
         '</svg>',
+        f'<div style="font-size:0.72rem; color:{MUTED_TEXT}; margin-top:4px;">Yttre axel = Sidoaxlar · Inre fram = Främre axlar · Inre bak = Bakre axlar</div>',
         '</div>',
     ]
     st.markdown("".join(svg_parts), unsafe_allow_html=True)
@@ -3335,18 +3537,24 @@ def render_strength_summary_and_1rm(strength_df: pd.DataFrame) -> None:
 # =============================================================================
 # Flik 3: 💪 Styrketräning & Muskelstatus
 # =============================================================================
-def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame, is_mobile: bool = True) -> None:
-    """Rendera Flik 3: Styrketräning, anatomisk muskelkarta, 1RM och loggning."""
+def render_strength_tab(
+    strength_df: pd.DataFrame,
+    goals_df: pd.DataFrame,
+    workouts_df: Optional[pd.DataFrame] = None,
+    is_mobile: bool = True,
+) -> None:
+    """Rendera Flik 3: Styrketräning, 9-muskels anatomi, vetenskaplig RBE & loggning."""
     st.markdown(
         '<div class="apple-large-title">Styrka</div>'
-        '<div class="apple-subtitle">Muskelåterhämtning, 1RM &amp; loggning</div>',
+        '<div class="apple-subtitle">Muskelåterhämtning (styrka + löpning), 1RM &amp; loggning</div>',
         unsafe_allow_html=True,
     )
     render_category_goals(goals_df, "Styrka")
     render_strength_summary_and_1rm(strength_df)
 
     st.markdown('<div class="section-title">🔥 Muskelåterhämtning (Anatomi & Status)</div>', unsafe_allow_html=True)
-    recovery_map = compute_muscle_recovery(strength_df)
+    recovery_map = compute_muscle_recovery(strength_df, workouts_df)
+    rbe_run = compute_running_rbe_summary(workouts_df)
 
     if is_mobile:
         svg_col = st.container()
@@ -3362,14 +3570,29 @@ def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame, is_mo
             chips_html.append(
                 f'<div class="muscle-card" style="border-top: 3px solid {info["color"]}; '
                 f'background: linear-gradient(180deg, {info["bg"]} 0%, {CARD_BG} 78%); margin-bottom:0;">'
-                f'<div style="font-weight:700; font-size:0.9rem;">{esc(muscle)}</div>'
+                f'<div style="font-weight:700; font-size:0.86rem;">{esc(muscle)}</div>'
                 f'<div class="muscle-status-pill" style="background:{info["bg"]}; color:{info["color"]}; border: 1px solid {info["color"]};">'
-                f'{esc(info["label"])}'
+                f'{info["pct"]}% · {esc(info["label"])}'
                 f'</div>'
-                f'<div style="font-size:0.72rem; color:{MUTED_TEXT}; margin-top:5px;">{esc(info["detail"])}</div>'
+                f'<div style="font-size:0.71rem; color:{MUTED_TEXT}; margin-top:5px;">{esc(info["detail"])}</div>'
                 f'</div>'
             )
-        st.markdown(f'<div class="kpi-grid-2" style="grid-template-columns: repeat(2, minmax(0, 1fr));">{"".join(chips_html)}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="kpi-grid-2" style="grid-template-columns: repeat(3, minmax(0, 1fr));">{"".join(chips_html)}</div>',
+            unsafe_allow_html=True,
+        )
+
+    with st.expander("📚 Vetenskaplig återhämtningsmodell (Repeated Bout Effect & studier)", expanded=False):
+        st.markdown(
+            "\n".join(
+                [
+                    f"- **Din aktuella löpvana (28 dagar):** `{rbe_run['runs_28d']}` löppass (`{rbe_run['km_28d']} km`) → **{rbe_run['rbe_label']}** (faktor `{rbe_run['rbe_factor']}×`).",
+                    "- **Automatiska styrkepass:** Apple Watch-pass utan angiven muskelgrupp alterneras automatiskt **Bröst/Triceps/Främre+Sidoaxlar** ⇄ **Rygg/Biceps/Bakre+Sidoaxlar**, med **Ben/Glutes & Core** vid täta pass.",
+                    "- **Löpningens effekt på benstyrka (*Khassetarash / Millet et al., J Sport Health Sci, PubMed PMC9189713*):** En van löpare utvecklar stark *Repeated Bout Effect* (RBE) så enskilda pass sliter mindre och benen återhämtar sig betydligt snabbare än efter ett längre träningsuppehåll (då samma pass kan ge 48–96 h neuromuskulär trötthet).",
+                    "- **Muskulär återhämtning efter styrka (*Genovesi et al. 2015; Barbosa et al. 2024*):** Stora flerledslyft och ben kräver ca **60–72 timmar** för full systemisk och lokal återhämtning, medelstora grupper **48 timmar** och Core **36 timmar** — justerat efter hur ofta du styrketränat de senaste 28 dagarna.",
+                ]
+            )
+        )
 
     st.markdown('<div class="section-title">➕ Logga nytt styrkepass</div>', unsafe_allow_html=True)
     template_name = st.selectbox(
@@ -3796,10 +4019,20 @@ def build_coach_system_prompt(
     else:
         lines.append("Löpning: Inga löppass synkade ännu.")
 
-    # Muskelåterhämtning & styrka
-    muscle_map = compute_muscle_recovery(strength_df)
-    muscle_summary = ", ".join(f"{m}: {info['label']} ({info['detail']})" for m, info in muscle_map.items())
+    # Muskelåterhämtning (9 muskler + löpning RBE) & styrka
+    muscle_map = compute_muscle_recovery(strength_df, workouts_df)
+    rbe_info = compute_running_rbe_summary(workouts_df)
+    muscle_summary = ", ".join(
+        f"{m}: {info['pct']}% ({info['label']}, {info['detail']})" for m, info in muscle_map.items()
+    )
+    lines.append(f"Löpvana (28 d RBE): {rbe_info['runs_28d']} pass, {rbe_info['km_28d']} km ({rbe_info['rbe_label']})")
     lines.append(f"Muskelåterhämtning: {muscle_summary}")
+    lines.append("")
+    lines.append(
+        "COACHREGLER: Anpassa alltid rekommenderade pass efter användarens aktiva Mål, sömn, HRV och ben-/muskelåterhämtning ovan. "
+        "Om användaren har löpmål eller frågar om löppass, föreslå ett konkret löppass med upplägg (uppvärmning, intervaller/tröskel/distans/återhämtningsjogg, antal minuter/km samt rikttempo eller pulszon) "
+        "och förklara kort varför baserat på senaste veckans löpning och RBE."
+    )
 
     if not strength_df.empty:
         s = strength_df.sort_values("workout_date", ascending=False).head(6)
@@ -3955,53 +4188,6 @@ def render_profile_goals_coach_tab(
                     )
                     st.altair_chart(style_altair_dark(w_chart, height=190), use_container_width=True)
 
-        st.markdown('<div class="section-title">📡 Synkstatus (senaste data i Supabase)</div>', unsafe_allow_html=True)
-        freshness = get_sync_freshness_items(workouts_df, strength_df, sleep_df, recovery_df)
-        sync_cards = "".join(
-            [
-                build_kpi_card_html(it["label"], it["date_str"], it["sub"], accent=it["color"])
-                for it in freshness
-            ]
-        )
-        st.markdown(f'<div class="kpi-grid-2">{sync_cards}</div>', unsafe_allow_html=True)
-        if st.button("⚡ Kontrollera ny synk nu", use_container_width=True, key="check_sync_now_btn"):
-            clear_data_cache()
-            st.rerun()
-        workout_days_list = [it["days_ago"] for it in freshness if it["label"] in ("Löppass", "Styrka") and it["days_ago"] is not None]
-        is_workouts_stale = (not workout_days_list) or min(workout_days_list) > 7
-
-        st.markdown(
-            "".join(
-                [
-                    f'<div class="apple-card" style="border-left: 4px solid {APPLE_BLUE};">',
-                    '<div style="font-weight:700; font-size:0.9rem; color:#ffffff;">📱 Använd som iPhone-app (Helskärm)</div>',
-                    f'<div style="font-size:0.78rem; color:{MUTED_TEXT}; margin-top:4px;">',
-                    'Öppna länken i <strong>Safari</strong> på iPhone → tryck på <strong>Dela</strong> (rutan med pil upp) → välj ',
-                    '<strong>Lägg till på hemskärmen</strong> så får du en egen appikon och snabb åtkomst!',
-                    '</div>',
-                    '</div>',
-                ]
-            ),
-            unsafe_allow_html=True,
-        )
-        render_apple_health_zip_importer(key_suffix="profile", expanded=is_workouts_stale)
-        base_sb_url = get_secret("SUPABASE_URL").rstrip("/") or "https://jtflphwokogvcrnejqja.supabase.co"
-        with st.expander("📲 Apple Genvägar & Actions (Minimal iPhone-synk)", expanded=is_workouts_stale):
-            st.markdown(
-                "\n".join(
-                    [
-                        "**Databasen hanterar nu svenska enheter, datum & styrkepass automatiskt — du slipper formatering i Genvägar:**",
-                        "- **All gammal historik + GPS-kartor:** Ladda upp `export.zip` från *Apple Hälsa → Profilbild → Exportera all hälsodata* i rutan ovan.",
-                        "- **Daglig hälsa (1 enda POST):** Skicka Steg, Aktiv energi, HRV, Vilopuls, Sömn & Vikt direkt (utan att konvertera `kJ`, `tim/min` eller `,`) med `?apikey=<din anon-nyckel>` till:",
-                    ]
-                )
-            )
-            st.code(f"{base_sb_url}/rest/v1/rpc/sync_daily", language=None)
-            st.markdown(
-                "- **Alla träningspass (Actions `Sök Workout`):** Ta bort datumfiltret i Actions om du får felmeddelande (välj *Sortera: Startdatum Senaste först*, *Begränsa: 5* och kör automatiseringen när iPhone är upplåst). Skicka direkt med `?apikey=<din anon-nyckel>` till *(styrkepass hamnar automatiskt under 💪 Styrka, kondition under 🏃 Löpning)*:"
-            )
-            st.code(f"{base_sb_url}/rest/v1/rpc/sync_workout", language=None)
-
         with st.form("body_form"):
             bf1, bf2, bf3 = st.columns(3)
             with bf1:
@@ -4026,6 +4212,37 @@ def render_profile_goals_coach_tab(
                         st.rerun()
                     except Exception as exc:
                         st.error(f"Kunde inte spara kroppsdata: {exc}")
+
+        st.markdown('<div class="section-title">📡 Synkstatus &amp; Import (längst ner)</div>', unsafe_allow_html=True)
+        freshness = get_sync_freshness_items(workouts_df, strength_df, sleep_df, recovery_df)
+        sync_cards = "".join(
+            [
+                build_kpi_card_html(it["label"], it["date_str"], it["sub"], accent=it["color"])
+                for it in freshness
+            ]
+        )
+        st.markdown(f'<div class="kpi-grid-2">{sync_cards}</div>', unsafe_allow_html=True)
+        if st.button("⚡ Kontrollera ny synk nu", use_container_width=True, key="check_sync_now_btn"):
+            clear_data_cache()
+            st.rerun()
+
+        render_apple_health_zip_importer(key_suffix="profile", expanded=False)
+        base_sb_url = get_secret("SUPABASE_URL").rstrip("/") or "https://jtflphwokogvcrnejqja.supabase.co"
+        with st.expander("📲 Apple Genvägar & Actions (Minimal iPhone-synk)", expanded=False):
+            st.markdown(
+                "\n".join(
+                    [
+                        "**Databasen hanterar nu svenska enheter, datum & styrkepass automatiskt — du slipper formatering i Genvägar:**",
+                        "- **All gammal historik + GPS-kartor:** Ladda upp `export.zip` från *Apple Hälsa → Profilbild → Exportera all hälsodata* i rutan ovan.",
+                        "- **Daglig hälsa (1 enda POST):** Skicka Steg, Aktiv energi, HRV, Vilopuls, Sömn & Vikt direkt (utan att konvertera `kJ`, `tim/min` eller `,`) med `?apikey=<din anon-nyckel>` till:",
+                    ]
+                )
+            )
+            st.code(f"{base_sb_url}/rest/v1/rpc/sync_daily", language=None)
+            st.markdown(
+                "- **Alla träningspass (Actions `Sök Workout`):** Ta bort datumfiltret i Actions om du får felmeddelande (välj *Sortera: Startdatum Senaste först*, *Begränsa: 5* och kör automatiseringen när iPhone är upplåst). Skicka direkt med `?apikey=<din anon-nyckel>` till *(styrkepass hamnar automatiskt under 💪 Styrka, kondition under 🏃 Löpning)*:"
+            )
+            st.code(f"{base_sb_url}/rest/v1/rpc/sync_workout", language=None)
 
         st.markdown('<div class="section-title">🔐 Konto &amp; Enhetsvy</div>', unsafe_allow_html=True)
         cur_override = str(st.session_state.get("device_view_override") or "")
@@ -4080,15 +4297,22 @@ def render_profile_goals_coach_tab(
                     }
                 ]
 
-            q1, q2, q3 = st.columns(3)
+            q1, q2 = st.columns(2)
+            q3, q4 = st.columns(2)
             quick_prompt: Optional[str] = None
             with q1:
                 if st.button("Vad ska jag träna idag?", use_container_width=True):
                     quick_prompt = "Baserat på min muskelåterhämtning, sömn och senaste löppass — vad bör jag träna idag?"
             with q2:
+                if st.button("🏃 Föreslå löppass", use_container_width=True):
+                    quick_prompt = (
+                        "Föreslå ett konkret rekommenderat löppass idag utifrån mina aktiva mål, min löpvana (RBE), "
+                        "benåterhämtning och sömn — ange distans/tid, tempo eller pulszon och kort motivering."
+                    )
+            with q3:
                 if st.button("Analysera min sömn", use_container_width=True):
                     quick_prompt = "Analysera min sömndata och återhämtning den senaste veckan och ge 3 konkreta tips."
-            with q3:
+            with q4:
                 if st.button("Rensa chatt", use_container_width=True):
                     st.session_state["coach_messages"] = st.session_state["coach_messages"][:1]
                     st.rerun()
@@ -4522,24 +4746,21 @@ def main() -> None:
     if not check_authentication():
         return
 
-    mode_badge = "📱 iPhone-vy" if is_mobile else "💻 Datorvy"
+    mode_badge = "📱 iPhone" if is_mobile else "💻 Dator"
     if is_mobile:
-        h_left, h_right = st.columns([4, 1.35])
+        h_left, h_right = st.columns([4.4, 1.1])
         h_mid = None
     else:
-        h_left, h_mid, h_right = st.columns([4.2, 1.15, 1.05])
+        h_left, h_mid, h_right = st.columns([5.2, 0.9, 0.9])
 
     with h_left:
         st.markdown(
             "".join(
                 [
-                    '<div class="ios-header-bar">',
-                    '<div style="display:flex; align-items:center; gap:10px;">',
-                    '<div class="hk-avatar">HK</div>',
-                    '<div>',
-                    '<div style="font-size:1.35rem; font-weight:800; line-height:1.1; color:#ffffff;">Träningsapp</div>',
-                    f'<div style="font-size:0.72rem; color:#9ca3af;">Apple Hälsa · {esc(mode_badge)}</div>',
-                    '</div>',
+                    '<div class="ios-header-bar" style="margin-bottom:0;">',
+                    '<div style="display:flex; align-items:center; gap:8px;">',
+                    '<div class="hk-avatar" style="width:28px; height:28px; font-size:0.72rem;">HK</div>',
+                    f'<span style="font-size:0.76rem; font-weight:700; color:#8e8e93;">{esc(mode_badge)}</span>',
                     '</div>',
                     '</div>',
                 ]
@@ -4548,15 +4769,15 @@ def main() -> None:
         )
     if h_mid is not None:
         with h_mid:
-            if st.button("🔄 Uppdatera", use_container_width=True, key="desk_refresh_btn"):
+            if st.button("🔄", help="Uppdatera data", use_container_width=True, key="desk_refresh_btn"):
                 clear_data_cache()
                 st.rerun()
         with h_right:
-            if st.button("🚪 Logga ut", use_container_width=True, key="desk_logout_btn"):
+            if st.button("Logga ut", use_container_width=True, key="desk_logout_btn"):
                 logout_user()
     else:
         with h_right:
-            if st.button("🔄 Uppdatera", use_container_width=True, key="mob_refresh_btn"):
+            if st.button("🔄", help="Uppdatera data", use_container_width=True, key="mob_refresh_btn"):
                 clear_data_cache()
                 st.rerun()
 
@@ -4589,7 +4810,7 @@ def main() -> None:
     with tab2:
         render_running_tab(workouts_df, goals_df, is_mobile=is_mobile)
     with tab3:
-        render_strength_tab(strength_df, goals_df, is_mobile=is_mobile)
+        render_strength_tab(strength_df, goals_df, workouts_df=workouts_df, is_mobile=is_mobile)
     with tab4:
         render_sleep_tab(sleep_df)
     with tab5:
