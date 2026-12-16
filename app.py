@@ -1,6 +1,7 @@
 """Tränings- & Hälsodashboard inspirerad av Strava Premium och Apple Hälsa."""
 
 import calendar
+import hashlib
 import hmac
 import html
 import io
@@ -97,8 +98,50 @@ st.set_page_config(
 )
 
 
-def inject_custom_css() -> None:
-    """Applicera Apple HIG Dark Mode + Liquid Glass + Strava-accenter."""
+def inject_custom_css(is_mobile: bool = True) -> None:
+    """Applicera Apple HIG Dark Mode + enhetsanpassad layout (iPhone-docka vs Dator-toppmeny)."""
+    block_pad = "0.6rem 0.75rem 155px 0.75rem" if is_mobile else "0.95rem 1.75rem 48px 1.75rem"
+    block_max_w = "100%" if is_mobile else "1280px"
+    kpi2_cols = "repeat(2, minmax(0, 1fr))" if is_mobile else "repeat(4, minmax(0, 1fr))"
+    kpi5_cols = "repeat(2, minmax(0, 1fr))" if is_mobile else "repeat(5, minmax(0, 1fr))"
+    if is_mobile:
+        dock_css = """
+            position: fixed !important;
+            bottom: max(50px, calc(30px + env(safe-area-inset-bottom, 20px))) !important;
+            left: 50% !important;
+            transform: translateX(-50%) !important;
+            width: min(calc(100vw - 16px), 374px) !important;
+            z-index: 9999 !important;
+        """
+        tab_extra_css = """
+            padding: 6px 4px !important;
+            height: 48px !important;
+            min-height: 48px !important;
+            min-width: 52px !important;
+            font-size: 0.62rem !important;
+        """
+        tab_p_size = "0.62rem"
+    else:
+        dock_css = """
+            position: sticky !important;
+            top: 8px !important;
+            left: auto !important;
+            transform: none !important;
+            margin: 0 auto 18px auto !important;
+            width: fit-content !important;
+            min-width: 560px !important;
+            max-width: 740px !important;
+            z-index: 999 !important;
+        """
+        tab_extra_css = """
+            padding: 6px 12px !important;
+            height: 46px !important;
+            min-height: 46px !important;
+            min-width: 86px !important;
+            font-size: 0.76rem !important;
+        """
+        tab_p_size = "0.76rem"
+
     st.markdown(
         f"""
         <style>
@@ -115,8 +158,8 @@ def inject_custom_css() -> None:
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         }}
         .block-container {{
-            padding: 0.9rem 1.25rem 155px 1.25rem !important;
-            max-width: 1120px;
+            padding: {block_pad} !important;
+            max-width: {block_max_w} !important;
         }}
         .apple-large-title {{
             font-size: 2rem;
@@ -282,7 +325,7 @@ def inject_custom_css() -> None:
         }}
         .kpi-grid-2 {{
             display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: {kpi2_cols};
             gap: 10px;
             margin-bottom: 12px;
         }}
@@ -294,7 +337,7 @@ def inject_custom_css() -> None:
         }}
         .kpi-grid-5 {{
             display: grid;
-            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-template-columns: {kpi5_cols};
             gap: 10px;
             margin-bottom: 12px;
         }}
@@ -450,17 +493,12 @@ def inject_custom_css() -> None:
         }}
         div[data-testid="stTabs"] [role="tablist"],
         div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
-            position: fixed !important;
-            bottom: 24px !important;
-            left: 50% !important;
-            transform: translateX(-50%) !important;
-            width: min(calc(100vw - 32px), 520px) !important;
+            {dock_css}
             height: auto !important;
             min-height: 54px !important;
-            z-index: 9999 !important;
             display: flex !important;
-            gap: 3px !important;
-            background: rgba(28, 28, 30, 0.80) !important;
+            gap: 4px !important;
+            background: rgba(28, 28, 30, 0.82) !important;
             backdrop-filter: blur(26px) saturate(190%) !important;
             -webkit-backdrop-filter: blur(26px) saturate(190%) !important;
             border: 1px solid rgba(255, 255, 255, 0.18) !important;
@@ -471,20 +509,6 @@ def inject_custom_css() -> None:
             align-items: center !important;
             flex-wrap: nowrap !important;
             overflow: visible !important;
-        }}
-        @media (max-width: 768px) {{
-            div[data-testid="stTabs"] [role="tablist"],
-            div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
-                bottom: max(54px, calc(34px + env(safe-area-inset-bottom, 20px))) !important;
-                width: min(calc(100vw - 20px), 420px) !important;
-            }}
-        }}
-        @media (max-width: 480px) {{
-            div[data-testid="stTabs"] [role="tablist"],
-            div[data-testid="stTabs"] div[data-baseweb="tab-list"] {{
-                bottom: max(50px, calc(30px + env(safe-area-inset-bottom, 20px))) !important;
-                width: min(calc(100vw - 16px), 374px) !important;
-            }}
         }}
         @media (prefers-reduced-transparency: reduce) {{
             div[data-testid="stTabs"] [role="tablist"],
@@ -515,23 +539,18 @@ def inject_custom_css() -> None:
         div[data-testid="stTabs"] button[role="tab"],
         button[data-baseweb="tab"] {{
             border-radius: 26px !important;
-            padding: 6px 4px !important;
             margin: 0 !important;
-            height: 48px !important;
-            min-height: 48px !important;
-            min-width: 52px !important;
+            {tab_extra_css}
             display: flex !important;
             flex-direction: column !important;
             align-items: center !important;
             justify-content: center !important;
             font-weight: 700 !important;
-            font-size: 0.62rem !important;
             line-height: 1.15 !important;
             color: #8e8e93 !important;
             text-align: center !important;
             flex: 1 1 0 !important;
-            min-width: 0 !important;
-            max-width: 16.7% !important;
+            max-width: 17% !important;
             overflow: hidden !important;
             background: transparent !important;
             border: 1px solid transparent !important;
@@ -539,18 +558,10 @@ def inject_custom_css() -> None:
         }}
         div[data-testid="stTabs"] button[role="tab"] p,
         button[data-baseweb="tab"] p {{
-            font-size: 0.62rem !important;
+            font-size: {tab_p_size} !important;
             line-height: 1.15 !important;
             margin: 0 !important;
             white-space: normal !important;
-        }}
-        @media (min-width: 600px) {{
-            div[data-testid="stTabs"] button[role="tab"],
-            div[data-testid="stTabs"] button[role="tab"] p,
-            button[data-baseweb="tab"],
-            button[data-baseweb="tab"] p {{
-                font-size: 0.74rem !important;
-            }}
         }}
         div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
         button[data-baseweb="tab"][aria-selected="true"] {{
@@ -703,8 +714,51 @@ def get_secret(key: str) -> str:
         return ""
 
 
+def derive_remember_token(password: str) -> str:
+    """Skapa ett stabilt HMAC-token för att komma ihåg inloggad iPhone / dator."""
+    return hmac.new(
+        password.encode("utf-8"),
+        b"traningsapp-remember-v1",
+        hashlib.sha256,
+    ).hexdigest()[:32]
+
+
+def detect_is_mobile() -> bool:
+    """Identifiera iPhone/mobil vs dator via User-Agent eller manuellt valt läge."""
+    override = str(st.session_state.get("device_view_override") or "").strip().lower()
+    if override == "mobile":
+        return True
+    if override == "desktop":
+        return False
+    try:
+        q_view = str(st.query_params.get("view", "")).strip().lower()
+        if q_view == "mobile":
+            return True
+        if q_view == "desktop":
+            return False
+    except Exception:
+        pass
+    try:
+        ua = str(st.context.headers.get("User-Agent", "")).lower()
+        if any(tok in ua for tok in ("iphone", "ipod", "android", "mobile")):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def logout_user() -> None:
+    """Logga ut och rensa sparat enhetstoken från URL."""
+    st.session_state["authenticated"] = False
+    try:
+        st.query_params.pop("auth", None)
+    except Exception:
+        pass
+    st.rerun()
+
+
 def check_authentication() -> bool:
-    """Lösenordsskydd via st.secrets['APP_PASSWORD']."""
+    """Lösenordsskydd med automatisk enhetsigenkänning via HMAC-token i URL."""
     expected_pw = get_secret("APP_PASSWORD")
     if not expected_pw:
         st.error(
@@ -712,6 +766,15 @@ def check_authentication() -> bool:
             "`SUPABASE_URL`, `SUPABASE_KEY` och `GROQ_API_KEY` under App Settings -> Secrets."
         )
         return False
+
+    expected_token = derive_remember_token(expected_pw)
+    try:
+        auth_param = str(st.query_params.get("auth", "")).strip()
+        if auth_param and hmac.compare_digest(auth_param, expected_token):
+            st.session_state["authenticated"] = True
+            return True
+    except Exception:
+        pass
 
     if st.session_state.get("authenticated", False):
         return True
@@ -724,8 +787,8 @@ def check_authentication() -> bool:
                 <div class="strava-badge">PRIVAT HÄLSODASHBOARD</div>
                 <h2 style="margin: 12px 0 4px 0;">🔥 Tränings- & Hälsocenter</h2>
                 <p style="color:{MUTED_TEXT}; font-size: 0.92rem; margin-bottom: 8px;">
-                    Logga in med ditt app-lösenord för att komma åt Strava-data,
-                    styrkeloggar, sömnanalys och AI-coach.
+                    Logga in en gång och välj <strong>Kom ihåg denna enhet</strong> så slipper du
+                    slå lösenord på din iPhone och dator framöver.
                 </p>
             </div>
             """,
@@ -733,10 +796,16 @@ def check_authentication() -> bool:
         )
         with st.form("login_form"):
             entered = st.text_input("Lösenord", type="password", placeholder="Ange lösenord...")
+            remember_me = st.checkbox("Kom ihåg denna enhet (iPhone / Dator)", value=True)
             submitted = st.form_submit_button("Logga in", type="primary", use_container_width=True)
             if submitted:
                 if hmac.compare_digest(entered, expected_pw):
                     st.session_state["authenticated"] = True
+                    if remember_me:
+                        try:
+                            st.query_params["auth"] = expected_token
+                        except Exception:
+                            pass
                     st.rerun()
                 else:
                     st.error("Fel lösenord. Försök igen.")
@@ -2305,8 +2374,9 @@ def render_overview_tab(
     sleep_df: pd.DataFrame,
     recovery_df: pd.DataFrame,
     goals_df: Optional[pd.DataFrame] = None,
+    is_mobile: bool = True,
 ) -> None:
-    """Rendera Flik 1: Ren Apple HIG-översikt utan dubbletter."""
+    """Rendera Flik 1: Enhetsanpassad Apple HIG-översikt (2-kolumn dator / stapel iPhone)."""
     st.markdown('<div class="apple-large-title">Översikt</div>', unsafe_allow_html=True)
     today = date.today()
     sync_items = get_sync_freshness_items(workouts_df, strength_df, sleep_df, recovery_df)
@@ -2326,10 +2396,6 @@ def render_overview_tab(
             unsafe_allow_html=True,
         )
 
-    # 1. Apple Watch Aktivitetsringar
-    render_activity_rings_card(workouts_df, strength_df, recovery_df)
-
-    # 2. Fastnålat (2x2 Apple-kort)
     today_steps = "–"
     steps_sub = "Väntar på iOS-genväg"
     if not recovery_df.empty:
@@ -2383,18 +2449,10 @@ def render_overview_tab(
             build_kpi_card_html("Träningssvit", f"{streak_weeks} v", "Veckor i rad", accent=STRAVA_ORANGE, icon="🔥"),
         ]
     )
-    st.markdown(f'<div class="kpi-grid-2">{pinned_html}</div>', unsafe_allow_html=True)
 
-    # 3. Träningsbelastning (7d vs 28d) + Vitalparametrar över natten
-    render_training_load_card(workouts_df, strength_df, recovery_df, sleep_df)
-
-    # 4. 4-veckors träningskalender (enda korttidskalendern i appen)
-    render_four_week_calendar(workouts_df, strength_df)
-
-    # 5. Senaste träningspass (Apple inset grouped list)
     feed_items: List[Dict[str, Any]] = []
     if not workouts_df.empty and "start_date" in workouts_df.columns:
-        for _, r in workouts_df.head(5).iterrows():
+        for _, r in workouts_df.head(6).iterrows():
             dt_v = pd.to_datetime(r.get("start_date"), utc=True, errors="coerce")
             if pd.isna(dt_v):
                 continue
@@ -2426,28 +2484,48 @@ def render_overview_tab(
                 }
             )
 
-    if feed_items:
-        st.markdown('<div class="section-title">⚡ Senaste träningspass</div>', unsafe_allow_html=True)
-        feed_items.sort(key=lambda x: x["dt"], reverse=True)
-        rows_html: List[str] = []
-        for item in feed_items[:4]:
-            rows_html.append(
-                f'<div class="apple-list-row">'
-                f'<div style="display:flex; align-items:center; gap:12px;">'
-                f'<div class="activity-icon">{item["icon"]}</div>'
-                f'<div>'
-                f'<div style="font-weight:700; color:#ffffff; font-size:0.93rem;">{esc(item["title"])}</div>'
-                f'<div style="font-size:0.75rem; color:#8e8e93;">{esc(item["sub"])}</div>'
-                f'</div>'
-                f'</div>'
-                f'<div style="font-weight:800; color:{STRAVA_ORANGE}; font-size:0.98rem; white-space:nowrap;">'
-                f'{esc(item["metric"])}'
-                f'</div>'
-                f'</div>'
-            )
-        st.markdown(f'<div class="apple-list">{"".join(rows_html)}</div>', unsafe_allow_html=True)
+    def _render_recent_feed() -> None:
+        if feed_items:
+            st.markdown('<div class="section-title">⚡ Senaste träningspass</div>', unsafe_allow_html=True)
+            feed_items.sort(key=lambda x: x["dt"], reverse=True)
+            rows_html: List[str] = []
+            for item in feed_items[:5]:
+                rows_html.append(
+                    f'<div class="apple-list-row">'
+                    f'<div style="display:flex; align-items:center; gap:12px;">'
+                    f'<div class="activity-icon">{item["icon"]}</div>'
+                    f'<div>'
+                    f'<div style="font-weight:700; color:#ffffff; font-size:0.93rem;">{esc(item["title"])}</div>'
+                    f'<div style="font-size:0.75rem; color:#8e8e93;">{esc(item["sub"])}</div>'
+                    f'</div>'
+                    f'</div>'
+                    f'<div style="font-weight:800; color:{STRAVA_ORANGE}; font-size:0.98rem; white-space:nowrap;">'
+                    f'{esc(item["metric"])}'
+                    f'</div>'
+                    f'</div>'
+                )
+            st.markdown(f'<div class="apple-list">{"".join(rows_html)}</div>', unsafe_allow_html=True)
+        else:
+            st.caption("Inga pass synkade ännu. Importera via 👤 Du → Synk & Import från iPhone.")
+
+    if is_mobile:
+        render_activity_rings_card(workouts_df, strength_df, recovery_df)
+        st.markdown(f'<div class="kpi-grid-2">{pinned_html}</div>', unsafe_allow_html=True)
+        render_training_load_card(workouts_df, strength_df, recovery_df, sleep_df)
+        render_four_week_calendar(workouts_df, strength_df)
+        _render_recent_feed()
     else:
-        st.caption("Inga pass synkade ännu. Importera via 👤 Du → Synk & Import från iPhone.")
+        ov_left, ov_right = st.columns([1.15, 1.0])
+        with ov_left:
+            render_activity_rings_card(workouts_df, strength_df, recovery_df)
+            render_training_load_card(workouts_df, strength_df, recovery_df, sleep_df)
+        with ov_right:
+            st.markdown(
+                f'<div class="kpi-grid-2" style="grid-template-columns: repeat(2, minmax(0, 1fr));">{pinned_html}</div>',
+                unsafe_allow_html=True,
+            )
+            render_four_week_calendar(workouts_df, strength_df)
+            _render_recent_feed()
 
 
 # =============================================================================
@@ -2840,7 +2918,7 @@ def render_iphone_workout_importer(expanded: bool = False) -> None:
                             st.error(f"Kunde inte spara löppass: {exc}")
 
 
-def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> None:
+def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame, is_mobile: bool = True) -> None:
     """Rendera Flik 2: Löpning, GPS-karta, Pulszoner & GPX-import."""
     st.markdown('<div class="apple-large-title">Löpning</div>', unsafe_allow_html=True)
     render_category_goals(goals_df, "Löpning")
@@ -2898,14 +2976,14 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
     )
     st.markdown(f'<div class="kpi-grid-5">{kpi_cards_html}</div>', unsafe_allow_html=True)
 
-    # Karta + Deltider (ren, villkorlig rendering utan 5 info-rutor)
+    # Karta + Deltider (ren, enhetsanpassad rendering)
     splits = parse_json_field(run.get("splits_metric"), [])
     has_splits = isinstance(splits, list) and len(splits) > 0
-    if has_splits:
-        col_map, col_splits = st.columns([1.25, 1])
+    if has_splits and not is_mobile:
+        col_map, col_splits = st.columns([1.3, 1])
     else:
         col_map = st.container()
-        col_splits = None
+        col_splits = st.container() if has_splits else None
 
     with col_map:
         st.markdown('<div class="section-title">🗺️ GPS-rutt</div>', unsafe_allow_html=True)
@@ -2980,10 +3058,11 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                 tooltip="Mål",
             ).add_to(fmap)
             fmap.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]], padding=(20, 20), max_zoom=14)
+            map_h = 300 if is_mobile else 440
             st_folium(
                 fmap,
                 use_container_width=True,
-                height=340,
+                height=map_h,
                 returned_objects=[],
                 key=f"run_map_{run.get('strava_id', selected_idx)}_{map_style}",
             )
@@ -3011,7 +3090,7 @@ def render_running_tab(workouts_df: pd.DataFrame, goals_df: pd.DataFrame) -> Non
                     }
                 )
             if split_rows:
-                st.dataframe(pd.DataFrame(split_rows), use_container_width=True, hide_index=True, height=340)
+                st.dataframe(pd.DataFrame(split_rows), use_container_width=True, hide_index=True, height=(300 if is_mobile else 440))
 
     # Grafer för Puls, Höjd och Effekt (endast om strömdata finns)
     streams = parse_json_field(run.get("streams"), {})
@@ -3256,7 +3335,7 @@ def render_strength_summary_and_1rm(strength_df: pd.DataFrame) -> None:
 # =============================================================================
 # Flik 3: 💪 Styrketräning & Muskelstatus
 # =============================================================================
-def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> None:
+def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame, is_mobile: bool = True) -> None:
     """Rendera Flik 3: Styrketräning, anatomisk muskelkarta, 1RM och loggning."""
     st.markdown(
         '<div class="apple-large-title">Styrka</div>'
@@ -3269,7 +3348,11 @@ def render_strength_tab(strength_df: pd.DataFrame, goals_df: pd.DataFrame) -> No
     st.markdown('<div class="section-title">🔥 Muskelåterhämtning (Anatomi & Status)</div>', unsafe_allow_html=True)
     recovery_map = compute_muscle_recovery(strength_df)
 
-    svg_col, chips_col = st.columns([1.05, 1])
+    if is_mobile:
+        svg_col = st.container()
+        chips_col = st.container()
+    else:
+        svg_col, chips_col = st.columns([1.05, 1])
     with svg_col:
         render_anatomical_muscle_svg(recovery_map)
     with chips_col:
@@ -3752,6 +3835,7 @@ def render_profile_goals_coach_tab(
     recovery_df: pd.DataFrame,
     body_df: pd.DataFrame,
     goals_df: pd.DataFrame,
+    is_mobile: bool = True,
 ) -> None:
     """Rendera Flik 5: Du, Mål & AI-Coach."""
     st.markdown(
@@ -3760,7 +3844,11 @@ def render_profile_goals_coach_tab(
         unsafe_allow_html=True,
     )
     supabase = init_supabase()
-    col_right, col_left = st.columns([1.15, 1.05])
+    if is_mobile:
+        col_right = st.container()
+        col_left = st.container()
+    else:
+        col_right, col_left = st.columns([1.15, 1.05])
 
     with col_left:
         st.markdown('<div class="section-title">🎯 Målhanterare</div>', unsafe_allow_html=True)
@@ -3939,10 +4027,41 @@ def render_profile_goals_coach_tab(
                     except Exception as exc:
                         st.error(f"Kunde inte spara kroppsdata: {exc}")
 
-        st.markdown('<div class="section-title">🔐 Konto</div>', unsafe_allow_html=True)
-        if st.button("🚪 Logga ut", use_container_width=True, key="profile_logout_btn"):
-            st.session_state["authenticated"] = False
+        st.markdown('<div class="section-title">🔐 Konto &amp; Enhetsvy</div>', unsafe_allow_html=True)
+        cur_override = str(st.session_state.get("device_view_override") or "")
+        view_options = ["auto", "mobile", "desktop"]
+        view_labels = {
+            "auto": "Automatisk (känner av enhet)",
+            "mobile": "📱 iPhone-vy (docka längst ner)",
+            "desktop": "💻 Dator-vy (bred 2-kolumn + toppmeny)",
+        }
+        cur_idx = view_options.index(cur_override) if cur_override in view_options else 0
+        chosen_view = st.selectbox(
+            "Visningsläge",
+            options=view_options,
+            index=cur_idx,
+            format_func=lambda k: view_labels[k],
+            key="device_view_select",
+        )
+        if chosen_view != (cur_override or "auto"):
+            st.session_state["device_view_override"] = "" if chosen_view == "auto" else chosen_view
+            try:
+                if chosen_view == "auto":
+                    st.query_params.pop("view", None)
+                else:
+                    st.query_params["view"] = chosen_view
+            except Exception:
+                pass
             st.rerun()
+
+        expected_pw = get_secret("APP_PASSWORD")
+        if expected_pw:
+            rem_tok = derive_remember_token(expected_pw)
+            st.caption("Bokmärk länken nedan (eller lägg till på iPhone-hemskärmen) så loggas du alltid in automatiskt utan lösenord:")
+            st.code(f"https://traningsdashboard-s9vwtdxf9xdp6ka7wvrg26.streamlit.app/?auth={rem_tok}", language=None)
+
+        if st.button("🚪 Logga ut", use_container_width=True, key="profile_logout_btn"):
+            logout_user()
 
     with col_right:
         st.markdown('<div class="section-title">🤖 AI-Coach (Groq)</div>', unsafe_allow_html=True)
@@ -3974,7 +4093,7 @@ def render_profile_goals_coach_tab(
                     st.session_state["coach_messages"] = st.session_state["coach_messages"][:1]
                     st.rerun()
 
-            chat_box = st.container(height=420)
+            chat_box = st.container(height=(320 if is_mobile else 500))
             with chat_box:
                 for msg in st.session_state["coach_messages"]:
                     with st.chat_message(msg["role"]):
@@ -4398,11 +4517,18 @@ def render_statistics_tab(workouts_df: pd.DataFrame, strength_df: pd.DataFrame) 
 # =============================================================================
 def main() -> None:
     """Startpunkt för Streamlit-applikationen."""
-    inject_custom_css()
+    is_mobile = detect_is_mobile()
+    inject_custom_css(is_mobile=is_mobile)
     if not check_authentication():
         return
 
-    h_left, h_right = st.columns([4, 1.3])
+    mode_badge = "📱 iPhone-vy" if is_mobile else "💻 Datorvy"
+    if is_mobile:
+        h_left, h_right = st.columns([4, 1.35])
+        h_mid = None
+    else:
+        h_left, h_mid, h_right = st.columns([4.2, 1.15, 1.05])
+
     with h_left:
         st.markdown(
             "".join(
@@ -4412,7 +4538,7 @@ def main() -> None:
                     '<div class="hk-avatar">HK</div>',
                     '<div>',
                     '<div style="font-size:1.35rem; font-weight:800; line-height:1.1; color:#ffffff;">Träningsapp</div>',
-                    '<div style="font-size:0.72rem; color:#9ca3af;">Apple Hälsa · iPhone Dashboard</div>',
+                    f'<div style="font-size:0.72rem; color:#9ca3af;">Apple Hälsa · {esc(mode_badge)}</div>',
                     '</div>',
                     '</div>',
                     '</div>',
@@ -4420,10 +4546,19 @@ def main() -> None:
             ),
             unsafe_allow_html=True,
         )
-    with h_right:
-        if st.button("🔄 Uppdatera", use_container_width=True):
-            clear_data_cache()
-            st.rerun()
+    if h_mid is not None:
+        with h_mid:
+            if st.button("🔄 Uppdatera", use_container_width=True, key="desk_refresh_btn"):
+                clear_data_cache()
+                st.rerun()
+        with h_right:
+            if st.button("🚪 Logga ut", use_container_width=True, key="desk_logout_btn"):
+                logout_user()
+    else:
+        with h_right:
+            if st.button("🔄 Uppdatera", use_container_width=True, key="mob_refresh_btn"):
+                clear_data_cache()
+                st.rerun()
 
     if init_supabase() is None:
         st.warning(
@@ -4450,16 +4585,16 @@ def main() -> None:
     )
 
     with tab1:
-        render_overview_tab(workouts_df, strength_df, sleep_df, recovery_df, goals_df)
+        render_overview_tab(workouts_df, strength_df, sleep_df, recovery_df, goals_df, is_mobile=is_mobile)
     with tab2:
-        render_running_tab(workouts_df, goals_df)
+        render_running_tab(workouts_df, goals_df, is_mobile=is_mobile)
     with tab3:
-        render_strength_tab(strength_df, goals_df)
+        render_strength_tab(strength_df, goals_df, is_mobile=is_mobile)
     with tab4:
         render_sleep_tab(sleep_df)
     with tab5:
         render_profile_goals_coach_tab(
-            workouts_df, strength_df, sleep_df, recovery_df, body_df, goals_df
+            workouts_df, strength_df, sleep_df, recovery_df, body_df, goals_df, is_mobile=is_mobile
         )
     with tab6:
         render_statistics_tab(workouts_df, strength_df)
